@@ -159,7 +159,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
   // Comment Attachment & Mention State
   const commentFileInputRef = useRef<HTMLInputElement>(null);
   const commentTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const [commentAttachment, setCommentAttachment] = useState<{ fileName: string; fileSize: string; fileUrl: string } | null>(null);
+  const [commentAttachment, setCommentAttachment] = useState<{ fileName: string; fileSize: string; fileUrl: string; file?: File } | null>(null);
   const [isMentionMenuOpen, setIsMentionMenuOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState("");
 
@@ -551,7 +551,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
       showToast("Issue Date is mandatory.");
       return;
     }
-    if (!completeExpiryDate) {
+    if (licenceType !== "Permanent Licence" && !completeExpiryDate) {
       showToast("Expiry Date is mandatory.");
       return;
     }
@@ -599,7 +599,10 @@ export default function TaskDetailsClient({ id }: { id: string }) {
         // 2. Transition backend task status to COMPLETED (surfaces any backend rejection immediately)
         try {
           const completionNote = `Task completed with issued licence / certificate #${completeLicenceNumber.trim()} by ${currentUser?.name || (isStaffRole ? "Specialist" : "Admin")}`;
-          const completionReason = `Licence No: ${completeLicenceNumber.trim()} issued. Valid till ${completeExpiryDate}`;
+          const completionReason =
+            licenceType !== "Permanent Licence" && completeExpiryDate
+              ? `Licence No: ${completeLicenceNumber.trim()} issued. Valid till ${completeExpiryDate}`
+              : `Licence No: ${completeLicenceNumber.trim()} issued (Permanent Licence).`;
           await taskCollaborationService.transitionTaskStatusStepwise(
             numericTaskId,
             {
@@ -634,7 +637,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
         completedBy: currentUser?.name ? `${currentUser.name} (${currentUser.role || "Staff"})` : "Staff Executive",
       });
 
-      const submittedPassword = completePassword.trim() || "Abc@1234";
+      const submittedPassword = completePassword.trim();
       const submittedLicenceNumber = completeLicenceNumber.trim();
 
       if (typeof window !== "undefined") {
@@ -685,8 +688,8 @@ export default function TaskDetailsClient({ id }: { id: string }) {
           clientName: completeClientName || task.clientName,
           serviceCategory: validBackendCategory,
           governmentPortalUrl: "https://finsocap.cloud",
-          portalUserId: completeUserId.trim() || "UPFSSAI123",
-          portalPassword: completePassword.trim() || "Abc@1234",
+          portalUserId: completeUserId.trim(),
+          portalPassword: completePassword.trim(),
           licenceNumber: completeLicenceNumber.trim(),
           issueDate: completeIssueDate,
           expiryDate: completeExpiryDate,
@@ -728,6 +731,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
         fileName: file.name,
         fileSize: sizeStr,
         fileUrl: "#",
+        file,
       });
       showToast(`Attached ${file.name} to comment.`);
     }
@@ -777,12 +781,27 @@ export default function TaskDetailsClient({ id }: { id: string }) {
         await taskCollaborationService.sendChatMessage(
           numericTaskId,
           newCommentText.trim() || (commentAttachment ? `Uploaded document: ${commentAttachment.fileName}` : ""),
-          undefined,
+          commentAttachment?.file,
           role
         );
       }
-    } catch (apiErr) {
-      console.warn("Live chat sync warning:", apiErr);
+
+      // Refresh live task comments from backend so attachment downloadPath is immediately available
+      const freshTask = await taskService.getById(task.id);
+      if (freshTask) {
+        setTask(freshTask);
+        setNewCommentText("");
+        setCommentAttachment(null);
+        if (commentFileInputRef.current) commentFileInputRef.current.value = "";
+        showToast("Comment posted!");
+        setIsPostingComment(false);
+        return;
+      }
+    } catch (apiErr: any) {
+      console.error("Comment post failed:", apiErr);
+      toast.error(apiErr?.message || "Failed to post comment", "Comment Error");
+      setIsPostingComment(false);
+      return;
     }
 
     const newCommentObj: TaskComment = {
@@ -1350,7 +1369,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
                               onClick={() =>
                                 setActivePreviewDoc({
                                   isOpen: true,
-                                  title: "Partner Attachment",
+                                  title: att.fileName || "Partner Attachment",
                                   fileName: att.fileName,
                                   fileUrl: att.fileUrl,
                                   uploadedBy: att.uploadedBy,
@@ -1453,7 +1472,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
                             onClick={() =>
                               setActivePreviewDoc({
                                 isOpen: true,
-                                title: "Staff Deliverable",
+                                title: att.fileName || "Staff Deliverable",
                                 fileName: att.fileName,
                                 fileUrl: att.fileUrl,
                                 uploadedBy: att.uploadedBy,
@@ -1481,7 +1500,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
                               onClick={() =>
                                 setActivePreviewDoc({
                                   isOpen: true,
-                                  title: "Staff Deliverable",
+                                  title: att.fileName || "Staff Deliverable",
                                   fileName: att.fileName,
                                   fileUrl: att.fileUrl,
                                   uploadedBy: att.uploadedBy,
@@ -1611,8 +1630,32 @@ export default function TaskDetailsClient({ id }: { id: string }) {
               )}
             </div>
 
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-slate-400">
+            {/* Selected Comment Attachment Chip */}
+            {commentAttachment && (
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Paperclip className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
+                  <span className="font-bold text-slate-800 dark:text-slate-200 truncate">{commentAttachment.fileName}</span>
+                  {commentAttachment.fileSize && (
+                    <span className="text-[10px] text-slate-400 shrink-0">({commentAttachment.fileSize})</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommentAttachment(null);
+                    if (commentFileInputRef.current) commentFileInputRef.current.value = "";
+                  }}
+                  title="Remove attachment"
+                  className="p-0.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-slate-400">
                 {/* Tag Button (@) */}
                 <button
                   type="button"
@@ -1627,11 +1670,29 @@ export default function TaskDetailsClient({ id }: { id: string }) {
                   <AtSign className="w-4 h-4" />
                   <span className="hidden sm:inline">Tag Member</span>
                 </button>
+
+                {/* Attach File Button */}
+                <input
+                  ref={commentFileInputRef}
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx"
+                  onChange={handleCommentFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  title="Attach File"
+                  onClick={() => commentFileInputRef.current?.click()}
+                  className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer flex items-center gap-1 text-xs font-bold"
+                >
+                  <Paperclip className="w-4 h-4" />
+                  <span className="hidden sm:inline">Attach File</span>
+                </button>
               </div>
 
               <button
                 type="submit"
-                disabled={isPostingComment || !newCommentText.trim()}
+                disabled={isPostingComment || (!newCommentText.trim() && !commentAttachment)}
                 className="btn-primary-vibrant text-xs py-2 px-5 cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" />
@@ -1670,24 +1731,51 @@ export default function TaskDetailsClient({ id }: { id: string }) {
                     {comment.text}
                   </p>
 
-                  {/* Attached files inside comment (Requirement 5th ss) */}
+                  {/* Attached files inside comment */}
                   {comment.attachments && comment.attachments.length > 0 && (
                     <div className="pl-10 pt-1 space-y-1.5">
                       {comment.attachments.map((att) => (
                         <div
                           key={att.id}
-                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold max-w-full"
                         >
-                          <FileCheck className="w-3.5 h-3.5 text-blue-500" />
-                          <span className="text-slate-800 dark:text-slate-200">{att.fileName}</span>
-                          {att.fileSize && <span className="text-[10px] text-slate-400">({att.fileSize})</span>}
-                          <button
-                            type="button"
-                            onClick={() => showToast(`Opening ${att.fileName}...`)}
-                            className="text-blue-600 hover:underline text-[11px] font-bold ml-1 cursor-pointer"
-                          >
-                            Download
-                          </button>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileCheck className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                            <span className="text-slate-800 dark:text-slate-200 truncate" title={att.fileName}>
+                              {att.fileName}
+                            </span>
+                            {att.fileSize && (
+                              <span className="text-[10px] text-slate-400 shrink-0">({att.fileSize})</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActivePreviewDoc({
+                                  isOpen: true,
+                                  title: "Comment Attachment",
+                                  fileName: att.fileName,
+                                  fileUrl: att.fileUrl,
+                                  uploadedBy: comment.userName,
+                                  uploadDate: comment.timestamp,
+                                  category: "Comment Attachment",
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 hover:bg-sky-500 hover:text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>View</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadFile(att.fileUrl, att.fileName)}
+                              className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-600 hover:text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Download</span>
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -2052,18 +2140,20 @@ export default function TaskDetailsClient({ id }: { id: string }) {
 
       {/* POPUP MODAL: Mark Task as Completed (Screenshot 1 Exact Match) */}
       {isCompleteModalOpen && (
-        <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in">
-          <div className="bg-white dark:bg-[#0c1427] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 my-auto animate-in fade-in zoom-in-95">
-            <ModalHeaderBanner
-              icon={CheckCircle2}
-              badge="FINAL CLEARANCE"
-              title="Mark Task as Completed"
-              description="Verify statutory approval details and publish certificate link to the partner."
-              badgeTag="Certification"
-              onClose={() => setIsCompleteModalOpen(false)}
-            />
+        <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-white dark:bg-[#0c1427] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden p-5 sm:p-6 gap-4 animate-in fade-in zoom-in-95">
+            <div className="shrink-0">
+              <ModalHeaderBanner
+                icon={CheckCircle2}
+                badge="FINAL CLEARANCE"
+                title="Mark Task as Completed"
+                description="Verify statutory approval details and publish certificate link to the partner."
+                badgeTag="Certification"
+                onClose={() => setIsCompleteModalOpen(false)}
+              />
+            </div>
 
-            <form onSubmit={handleMarkTaskCompletedSubmit} autoComplete="off" className="space-y-4 text-xs">
+            <form onSubmit={handleMarkTaskCompletedSubmit} autoComplete="off" className="flex-1 overflow-y-auto pr-1 space-y-4 text-xs">
               {/* Fake inputs to trap browser autofill of username/email & password */}
               <input type="text" name="fakeusernameremembered" className="hidden" tabIndex={-1} aria-hidden="true" autoComplete="off" />
               <input type="password" name="fakepasswordremembered" className="hidden" tabIndex={-1} aria-hidden="true" autoComplete="new-password" />
@@ -2326,17 +2416,19 @@ export default function TaskDetailsClient({ id }: { id: string }) {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                      Expiry Date
-                    </label>
-                    <input
-                      type="date"
-                      value={completeExpiryDate}
-                      onChange={(e) => setCompleteExpiryDate(e.target.value)}
-                      className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-semibold"
-                    />
-                  </div>
+                  {licenceType !== "Permanent Licence" && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                        Expiry Date
+                      </label>
+                      <input
+                        type="date"
+                        value={completeExpiryDate}
+                        onChange={(e) => setCompleteExpiryDate(e.target.value)}
+                        className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-semibold"
+                      />
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">

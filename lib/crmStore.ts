@@ -78,6 +78,15 @@ export interface ClientModel {
   status: string;
 }
 
+export interface PartnerDocumentEntry {
+  id?: string;
+  type: string;
+  title: string;
+  fileName: string;
+  fileUrl: string;
+  category?: string;
+}
+
 export interface PartnerModel {
   id: string;
   partnerId: string;
@@ -100,6 +109,7 @@ export interface PartnerModel {
     adhaarDocUrl?: string;
     shopDoc?: string;
     shopDocUrl?: string;
+    items?: PartnerDocumentEntry[];
   };
   city: string;
   state: string;
@@ -192,6 +202,115 @@ function updateStore(updater: (prev: CrmData) => CrmData) {
   listeners.forEach((listener) => listener());
 }
 
+const formatPartnerDocTitle = (rawType?: string, explicitTitle?: string): string => {
+  if (explicitTitle && explicitTitle.trim()) return explicitTitle.trim();
+  const key = (rawType || "").toLowerCase();
+  if (key.includes("pan")) return "PAN Card";
+  if (key.includes("aadhaar") || key.includes("adhaar")) return "Aadhaar Card";
+  if (key.includes("shop") || key.includes("office") || key.includes("premise") || key.includes("electricity") || key.includes("address")) {
+    return "Office Premises";
+  }
+  return rawType ? toTitleCase(rawType.replace(/[_-]+/g, " ")) : "KYC Document";
+};
+
+const extractFilenameFromUrl = (url?: string): string => {
+  if (!url) return "";
+  const clean = url.split("?")[0].split("#")[0];
+  const seg = clean.split("/").pop() || "";
+  return seg;
+};
+
+/**
+ * Extracts real uploaded KYC documents from any backend partner object
+ * without injecting static/dummy placeholder filenames.
+ */
+export function extractPartnerDocuments(rawPartner: any, summaryPartner?: any): {
+  documents: PartnerModel["documents"];
+} {
+  const items: PartnerDocumentEntry[] = [];
+  const seenUrls = new Set<string>();
+
+  const pushDoc = (entry: { id?: string; type: string; title?: string; fileName?: string; fileUrl?: string }) => {
+    let fileUrl = (entry.fileUrl || "").trim();
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(fileUrl)) {
+      try {
+        const parsed = new URL(fileUrl);
+        fileUrl = `${parsed.pathname}${parsed.search}`;
+      } catch {
+        fileUrl = fileUrl.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, "");
+      }
+    }
+    const fileName = (entry.fileName || extractFilenameFromUrl(fileUrl)).trim();
+    if (!fileUrl && !fileName) return;
+    const dedupKey = `${entry.type.toLowerCase()}::${fileUrl || fileName}`;
+    if (seenUrls.has(dedupKey)) return;
+    seenUrls.add(dedupKey);
+    const title = formatPartnerDocTitle(entry.type, entry.title);
+    items.push({
+      id: entry.id || `${entry.type}-${items.length + 1}`,
+      type: entry.type,
+      title,
+      fileName: fileName || title,
+      fileUrl,
+      category: title,
+    });
+  };
+
+  const arraySources = [
+    rawPartner?.documents,
+    rawPartner?.kycDocuments,
+    rawPartner?.attachments,
+    rawPartner?.kyc?.files,
+    rawPartner?.files,
+  ];
+
+  for (const arr of arraySources) {
+    if (Array.isArray(arr)) {
+      arr.forEach((d: any, idx: number) => {
+        if (!d) return;
+        const type = d.type || d.documentType || d.fieldKey || `doc_${idx + 1}`;
+        const fileUrl = d.fileUrl || d.url || d.downloadUrl || d.downloadPath || "";
+        const fileName = d.fileName || d.originalName || d.name || extractFilenameFromUrl(fileUrl);
+        pushDoc({
+          id: d.id ? String(d.id) : undefined,
+          type,
+          title: d.title,
+          fileName,
+          fileUrl,
+        });
+      });
+    }
+  }
+
+  // Fallback to direct URL fields if present on partner object
+  const directFields: Array<{ type: string; url?: string }> = [
+    { type: "panDoc", url: rawPartner?.panDocumentUrl || rawPartner?.panCardUrl || summaryPartner?.panCardUrl },
+    { type: "adhaarDoc", url: rawPartner?.aadhaarDocumentUrl || rawPartner?.aadhaarCardUrl || rawPartner?.adhaarCardUrl },
+    { type: "shopDoc", url: rawPartner?.officePremisesUrl || rawPartner?.addressProofUrl || rawPartner?.electricityBillUrl || rawPartner?.shopPhotoUrl || summaryPartner?.shopPhotoUrl },
+  ];
+  directFields.forEach((df) => {
+    if (df.url && !items.some((it) => it.type.toLowerCase() === df.type.toLowerCase())) {
+      pushDoc({ type: df.type, fileUrl: df.url });
+    }
+  });
+
+  const panItem = items.find((i) => i.type.toLowerCase().includes("pan"));
+  const adhaarItem = items.find((i) => i.type.toLowerCase().includes("aadhaar") || i.type.toLowerCase().includes("adhaar"));
+  const shopItem = items.find((i) => i.type.toLowerCase().includes("shop") || i.type.toLowerCase().includes("office") || i.type.toLowerCase().includes("premise") || i.type.toLowerCase().includes("address") || i.type.toLowerCase().includes("electricity"));
+
+  return {
+    documents: {
+      panDoc: panItem?.fileName,
+      panDocUrl: panItem?.fileUrl || undefined,
+      adhaarDoc: adhaarItem?.fileName,
+      adhaarDocUrl: adhaarItem?.fileUrl || undefined,
+      shopDoc: shopItem?.fileName,
+      shopDocUrl: shopItem?.fileUrl || undefined,
+      items,
+    },
+  };
+}
+
 let isSyncInProgress = false;
 
 /**
@@ -271,7 +390,7 @@ export async function fetchLiveDbData(): Promise<void> {
             partnerPhone: bt.partnerContact || "",
             client: toTitleCase(bt.clientName || ""),
             phone: bt.contactNumber || "",
-            business: toTitleCase(bt.nameOfBusiness || (bt as any).businessName || "—"),
+            business: toTitleCase(bt.nameOfBusiness || (bt as any).businessName || (bt as any).answers?.businessName || "—"),
             category: toTitleCase(bt.taskCategory || "General"),
             service: toTitleCase(bt.serviceName || ""),
             status: mappedStatus as TaskModel["status"],
@@ -295,7 +414,7 @@ export async function fetchLiveDbData(): Promise<void> {
             partnerPhone: it.partnerContact || it.partnerPhone || "",
             client: toTitleCase(it.customerName || it.clientName || ""),
             phone: it.contactNumber || it.clientContact || "",
-            business: toTitleCase(it.nameOfBusiness || it.businessName || "—"),
+            business: toTitleCase(it.nameOfBusiness || it.businessName || it.answers?.businessName || "—"),
             category: toTitleCase(it.taskCategory || "General"),
             service: toTitleCase(it.serviceName || ""),
             status: mappedStatus as TaskModel["status"],
@@ -344,31 +463,8 @@ export async function fetchLiveDbData(): Promise<void> {
           const formattedCity = toTitleCase(city);
           const formattedState = toTitleCase(state);
 
-          // Extract real uploaded documents from registration
-          let panDoc = p.panCardUrl || "PAN_Card.pdf";
-          let panDocUrl = p.panCardUrl || undefined;
-          let adhaarDoc = "Aadhaar_Verified.pdf";
-          let adhaarDocUrl: string | undefined = undefined;
-          let shopDoc = p.shopPhotoUrl || "Electricity_Bill.pdf";
-          let shopDocUrl = p.shopPhotoUrl || undefined;
-
-          if (ap?.documents && Array.isArray(ap.documents)) {
-            ap.documents.forEach((d: any) => {
-              const displayName = d.fileName || (d.fileUrl ? d.fileUrl.split("/").pop() : "");
-              if (d.type === "panDoc") {
-                if (displayName) panDoc = displayName;
-                if (d.fileUrl) panDocUrl = d.fileUrl;
-              }
-              if (d.type === "adhaarDoc") {
-                if (displayName) adhaarDoc = displayName;
-                if (d.fileUrl) adhaarDocUrl = d.fileUrl;
-              }
-              if (d.type === "shopDoc") {
-                if (displayName) shopDoc = displayName;
-                if (d.fileUrl) shopDocUrl = d.fileUrl;
-              }
-            });
-          }
+          // Extract real uploaded documents from backend partner object (no hardcoded dummy PDFs)
+          const { documents: mappedDocs } = extractPartnerDocuments(ap, p);
 
           return {
             id: String(p.id),
@@ -388,16 +484,9 @@ export async function fetchLiveDbData(): Promise<void> {
             leadsCount: p.totalCasesSubmitted || 0,
             revenueStr: `₹${((p.totalEarnedCommission || 0) / 1000).toFixed(1)}k`,
             activeTasks: p.activeTasks || 0,
-            panNumber: ap?.panNumber || (p as any).panNumber || kyc.panNumber,
-            adhaarNumber: ap?.adhaarNumber || (p as any).adhaarNumber || kyc.adhaarNumber,
-            documents: {
-              panDoc,
-              panDocUrl,
-              shopDoc,
-              shopDocUrl,
-              adhaarDoc,
-              adhaarDocUrl,
-            },
+            panNumber: ap?.panNumber || (p as any).panNumber || "",
+            adhaarNumber: ap?.adhaarNumber || (p as any).adhaarNumber || "",
+            documents: mappedDocs,
           };
         });
       }

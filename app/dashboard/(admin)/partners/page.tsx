@@ -43,8 +43,10 @@ import {
   AlertTriangle,
   FileCheck2,
   Paperclip,
+  Loader2,
 } from "lucide-react";
-import { useCrmStore, PartnerModel, fetchLiveDbData } from "@/lib/crmStore";
+import { useCrmStore, PartnerModel, PartnerDocumentEntry, extractPartnerDocuments, fetchLiveDbData } from "@/lib/crmStore";
+import { getAuthToken } from "@/lib/api/apiClient";
 import { partnerService } from "@/lib/api/partnerService";
 import { downloadFile } from "@/lib/fileViewer";
 import { PartnerMetrics } from "@/types/api";
@@ -136,9 +138,9 @@ export default function PartnersManagePage() {
   const [editStatus, setEditStatus] = useState<"Active" | "Deactivated" | "Pending">("Active");
 
   // Documents attached to edited partner
-  const [editPanDocName, setEditPanDocName] = useState<string>("PAN_Card.pdf");
-  const [editAdhaarDocName, setEditAdhaarDocName] = useState<string>("Aadhaar_Verified.pdf");
-  const [editShopDocName, setEditShopDocName] = useState<string>("Electricity_Bill.pdf");
+  const [editPanDocName, setEditPanDocName] = useState<string>("");
+  const [editAdhaarDocName, setEditAdhaarDocName] = useState<string>("");
+  const [editShopDocName, setEditShopDocName] = useState<string>("");
 
   // Step-wise Verification Modal / State
   const [verifyingPartner, setVerifyingPartner] = useState<PartnerModel | null>(null);
@@ -174,6 +176,200 @@ export default function PartnersManagePage() {
 
   // View Partner Modal State
   const [viewingPartner, setViewingPartner] = useState<PartnerModel | null>(null);
+  const [loadingDossierDocs, setLoadingDossierDocs] = useState(false);
+
+  const resolvePartnerDocUrl = (rawUrl?: string): string | undefined => {
+    if (!rawUrl || !rawUrl.trim()) return undefined;
+    let trimmed = rawUrl.trim();
+    // Strip localhost origins
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(trimmed)) {
+      try {
+        const parsed = new URL(trimmed);
+        trimmed = `${parsed.pathname}${parsed.search}`;
+      } catch {
+        trimmed = trimmed.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, "");
+      }
+    }
+    // Rewrite absolute http(s) URLs via proxy to include auth token
+    if (trimmed.startsWith("http")) {
+      try {
+        const parsed = new URL(trimmed);
+        return `/api/proxy${parsed.pathname}${parsed.search}`;
+      } catch {
+        return trimmed;
+      }
+    }
+    // If already a proxy, blob or data URL, keep as‑is
+    if (trimmed.startsWith("/api/proxy") || trimmed.startsWith("blob:") || trimmed.startsWith("data:")) {
+      return trimmed;
+    }
+    // Otherwise prepend proxy for relative paths
+    return `/api/proxy${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
+  };
+
+  const openAuthenticatedDocPreview = async (doc: {
+    title: string;
+    fileName: string;
+    resolvedUrl?: string;
+    uploadedBy?: string;
+    category?: string;
+  }) => {
+    if (!doc.resolvedUrl) return;
+    if (doc.resolvedUrl.startsWith("blob:") || doc.resolvedUrl.startsWith("data:")) {
+      setPreviewDocState({
+        isOpen: true,
+        title: doc.title,
+        docName: doc.fileName,
+        fileUrl: doc.resolvedUrl,
+        uploadedBy: doc.uploadedBy,
+        category: doc.category || "Partner KYC Document",
+      });
+      return;
+    }
+
+    try {
+      const token = getAuthToken();
+      const res = await fetch(doc.resolvedUrl, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to load document (${res.status})`);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      setPreviewDocState({
+        isOpen: true,
+        title: doc.title,
+        docName: doc.fileName,
+        fileUrl: blobUrl,
+        uploadedBy: doc.uploadedBy,
+        category: doc.category || "Partner KYC Document",
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "Unable to preview document", "Preview Error");
+    }
+  };
+
+  const downloadAuthenticatedDoc = async (resolvedUrl?: string, fileName: string = "document") => {
+    if (!resolvedUrl) return;
+    try {
+      const token = getAuthToken();
+      const res = await fetch(resolvedUrl, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to download document (${res.status})`);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    } catch {
+      downloadFile(resolvedUrl, fileName);
+    }
+  };
+
+  const getPartnerKycDocuments = (partner: PartnerModel): Array<PartnerDocumentEntry & { resolvedUrl?: string }> => {
+    if (partner.documents?.items && partner.documents.items.length > 0) {
+      return partner.documents.items.map((doc) => ({
+        ...doc,
+        resolvedUrl: resolvePartnerDocUrl(doc.fileUrl),
+      }));
+    }
+
+    const legacyDocs: Array<PartnerDocumentEntry & { resolvedUrl?: string }> = [];
+    if (partner.documents?.panDocUrl || (partner.documents?.panDoc && partner.documents.panDoc !== "PAN_Card.pdf")) {
+      legacyDocs.push({
+        id: "panDoc",
+        type: "panDoc",
+        title: "PAN Card",
+        fileName: partner.documents.panDoc || partner.documents.panDocUrl?.split("/").pop() || "PAN Card",
+        fileUrl: partner.documents.panDocUrl || "",
+        category: "KYC Identification",
+        resolvedUrl: resolvePartnerDocUrl(partner.documents.panDocUrl),
+      });
+    }
+    if (partner.documents?.adhaarDocUrl || (partner.documents?.adhaarDoc && partner.documents.adhaarDoc !== "Aadhaar_Verified.pdf")) {
+      legacyDocs.push({
+        id: "adhaarDoc",
+        type: "adhaarDoc",
+        title: "Aadhaar Card",
+        fileName: partner.documents.adhaarDoc || partner.documents.adhaarDocUrl?.split("/").pop() || "Aadhaar Card",
+        fileUrl: partner.documents.adhaarDocUrl || "",
+        category: "KYC Address Proof",
+        resolvedUrl: resolvePartnerDocUrl(partner.documents.adhaarDocUrl),
+      });
+    }
+    if (partner.documents?.shopDocUrl || (partner.documents?.shopDoc && partner.documents.shopDoc !== "Electricity_Bill.pdf")) {
+      legacyDocs.push({
+        id: "shopDoc",
+        type: "shopDoc",
+        title: "Office Premises",
+        fileName: partner.documents.shopDoc || partner.documents.shopDocUrl?.split("/").pop() || "Office Premises",
+        fileUrl: partner.documents.shopDocUrl || "",
+        category: "Commercial Premises",
+        resolvedUrl: resolvePartnerDocUrl(partner.documents.shopDocUrl),
+      });
+    }
+    return legacyDocs;
+  };
+
+  // Fetch full partner record from /api/proxy/admin/partners?size=100 when opening Partner Dossier modal
+  useEffect(() => {
+    const partnerNumericId = viewingPartner?.id ? Number(viewingPartner.id) : NaN;
+    if (!viewingPartner || isNaN(partnerNumericId) || partnerNumericId <= 0) return;
+
+    let cancelled = false;
+    setLoadingDossierDocs(true);
+
+    const token = getAuthToken();
+    fetch(`/api/proxy/admin/partners?size=100`, {
+      cache: "no-store",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !Array.isArray(json?.data)) return;
+        const ap = json.data.find(
+          (item: any) =>
+            Number(item.id) === partnerNumericId ||
+            (viewingPartner.email && item.email === viewingPartner.email) ||
+            (viewingPartner.phone && item.phone === viewingPartner.phone)
+        );
+        if (!ap) return;
+        const { documents } = extractPartnerDocuments(ap);
+        setViewingPartner((prev) => {
+          if (!prev || prev.id !== String(partnerNumericId)) return prev;
+          return {
+            ...prev,
+            dob: ap.dob || prev.dob,
+            shopName: ap.shopName || prev.shopName,
+            currentAddress: ap.currentAddress || prev.currentAddress,
+            completeShopAddress: ap.completeShopAddress || prev.completeShopAddress,
+            city: ap.city || prev.city,
+            state: ap.state || prev.state,
+            panNumber: ap.panNumber || prev.panNumber,
+            adhaarNumber: ap.adhaarNumber || prev.adhaarNumber,
+            documents: documents?.items && documents.items.length > 0 ? documents : prev.documents,
+          };
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingDossierDocs(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [viewingPartner?.id]);
   const [apiMetrics, setApiMetrics] = useState<PartnerMetrics | null>(null);
   const [showPasswordMap, setShowPasswordMap] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -398,9 +594,9 @@ export default function PartnersManagePage() {
       activeTasks: 0,
       registeredAt: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
       documents: {
-        panDoc: formPanDoc ? formPanDoc.name : "PAN_Card.pdf",
-        adhaarDoc: formAdhaarDoc ? formAdhaarDoc.name : "Aadhaar_Card.pdf",
-        shopDoc: formShopDoc ? formShopDoc.name : "Shop_Proof.pdf",
+        panDoc: formPanDoc ? formPanDoc.name : undefined,
+        adhaarDoc: formAdhaarDoc ? formAdhaarDoc.name : undefined,
+        shopDoc: formShopDoc ? formShopDoc.name : undefined,
       },
     };
 
@@ -438,9 +634,9 @@ export default function PartnersManagePage() {
     setEditState(p.state);
     setEditTier(p.tier || "Gold Franchise");
     setEditStatus(p.status);
-    setEditPanDocName(p.documents?.panDoc || "PAN_Card.pdf");
-    setEditAdhaarDocName(p.documents?.adhaarDoc || "Aadhaar_Verified.pdf");
-    setEditShopDocName(p.documents?.shopDoc || "Electricity_Bill.pdf");
+    setEditPanDocName(p.documents?.panDoc || "");
+    setEditAdhaarDocName(p.documents?.adhaarDoc || "");
+    setEditShopDocName(p.documents?.shopDoc || "");
   };
 
   const handleEditSubmit = (e: React.FormEvent) => {
@@ -1873,9 +2069,9 @@ export default function PartnersManagePage() {
           <div className="bg-white dark:bg-[#0c1427] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 w-full max-w-2xl shadow-2xl relative space-y-4">
             <ModalHeaderBanner
               icon={Eye}
-              badge="PARTNER DOSSIER"
-              title={`Franchise · ${viewingPartner.name}`}
-              description={`${viewingPartner.tier || "Franchise Partner"}${viewingPartner.city || viewingPartner.state ? ` · ${[viewingPartner.city, viewingPartner.state].filter(Boolean).join(", ")}` : ""} · ID: ${viewingPartner.partnerId}`}
+              badge="Partner Dossier"
+              title={viewingPartner.name}
+              description={`${[viewingPartner.city, viewingPartner.state].filter(Boolean).join(", ") || "Partner"} · ID: ${viewingPartner.partnerId}`}
               badgeTag={viewingPartner.status}
               onClose={() => setViewingPartner(null)}
             />
@@ -1883,62 +2079,53 @@ export default function PartnersManagePage() {
             <div className="flex-1 overflow-y-auto pr-1 space-y-4 text-xs">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-100 dark:border-slate-800">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Partner ID</span>
+                  <span className="text-[10px] font-bold text-slate-400">Partner ID</span>
                   <p className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{viewingPartner.partnerId}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Current Status</span>
+                  <span className="text-[10px] font-bold text-slate-400">Status</span>
                   <p className="font-bold text-slate-900 dark:text-white mt-0.5">{viewingPartner.status}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Contact Number</span>
-                  <p className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{viewingPartner.phone}</p>
+                  <span className="text-[10px] font-bold text-slate-400">Phone</span>
+                  <p className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{viewingPartner.phone || "—"}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Email Address</span>
+                  <span className="text-[10px] font-bold text-slate-400">Email</span>
                   <p className="font-mono text-slate-900 dark:text-white mt-0.5 truncate" title={viewingPartner.email || ""}>{viewingPartner.email || "—"}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Active Cases</span>
-                  <p className="font-bold text-slate-900 dark:text-white mt-0.5">{viewingPartner.activeTasks} Tasks</p>
+                  <span className="text-[10px] font-bold text-slate-400">Date of Birth</span>
+                  <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{viewingPartner.dob || "—"}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Total Leads</span>
-                  <p className="font-bold text-slate-900 dark:text-white mt-0.5">{viewingPartner.leadsCount} Leads</p>
+                  <span className="text-[10px] font-bold text-slate-400">City &amp; State</span>
+                  <p className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                    {[viewingPartner.city, viewingPartner.state].filter(Boolean).join(", ") || "—"}
+                  </p>
                 </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Login User ID</span>
-                  <p className="font-mono font-bold text-blue-600 dark:text-sky-400 mt-0.5">{viewingPartner.userId || viewingPartner.phone}</p>
-                </div>
-                {viewingPartner.dob && (
-                  <div className="col-span-2 sm:col-span-4">
-                    <span className="text-[10px] uppercase font-bold text-slate-400">Date of Birth</span>
-                    <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{viewingPartner.dob}</p>
-                  </div>
-                )}
               </div>
 
-              {/* Business Location & Office Card */}
+              {/* Shop & Address Card */}
               <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Franchise Enterprise / Business Name</span>
-                  <span className="font-bold text-slate-900 dark:text-white text-xs">{viewingPartner.shopName || "Registered Branch Office"}</span>
+                  <span className="text-[10px] font-bold text-slate-400">Shop Name</span>
+                  <span className="font-bold text-slate-900 dark:text-white text-xs">{viewingPartner.shopName || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Branch Office Landmark Location</span>
-                  <p className="text-slate-800 dark:text-slate-200 font-medium mt-0.5">{viewingPartner.currentAddress || "Not specified"}</p>
+                  <span className="text-[10px] font-bold text-slate-400">Current Address</span>
+                  <p className="text-slate-800 dark:text-slate-200 font-medium mt-0.5">{viewingPartner.currentAddress || "—"}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Complete Business Address</span>
-                  <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">{viewingPartner.completeShopAddress || ([viewingPartner.city, viewingPartner.state].filter(Boolean).join(", ") || "Headquarters")}</p>
+                  <span className="text-[10px] font-bold text-slate-400">Complete Shop Address</span>
+                  <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">{viewingPartner.completeShopAddress || "—"}</p>
                 </div>
               </div>
 
               {/* KYC Details Card */}
               {(() => {
-                const partnerKyc = getDeterministicPartnerKyc(viewingPartner.partnerId, viewingPartner.name, viewingPartner.phone);
-                const displayPan = viewingPartner.panNumber || partnerKyc.panNumber;
-                const displayAadhaar = viewingPartner.adhaarNumber || partnerKyc.adhaarNumber;
+                const displayPan = viewingPartner.panNumber?.trim() || "Not provided";
+                const displayAadhaar = viewingPartner.adhaarNumber?.trim() || "Not provided";
 
                 return (
                   <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-100 dark:border-slate-800">
@@ -1959,125 +2146,91 @@ export default function PartnersManagePage() {
 
               {/* Attached Documents with View & Download */}
               {(() => {
-                const partnerKyc = getDeterministicPartnerKyc(viewingPartner.partnerId, viewingPartner.name, viewingPartner.phone);
-                const panName = viewingPartner.documents?.panDoc || "PAN_Card.pdf";
-                const panUrl = viewingPartner.documents?.panDocUrl 
-                  ? (viewingPartner.documents.panDocUrl.startsWith("http") ? viewingPartner.documents.panDocUrl : `/api/proxy${viewingPartner.documents.panDocUrl.startsWith("/") ? "" : "/"}${viewingPartner.documents.panDocUrl}`)
-                  : undefined;
-
-                const adhaarName = viewingPartner.documents?.adhaarDoc || "Aadhaar_Verified.pdf";
-                const adhaarUrl = viewingPartner.documents?.adhaarDocUrl
-                  ? (viewingPartner.documents.adhaarDocUrl.startsWith("http") ? viewingPartner.documents.adhaarDocUrl : `/api/proxy${viewingPartner.documents.adhaarDocUrl.startsWith("/") ? "" : "/"}${viewingPartner.documents.adhaarDocUrl}`)
-                  : undefined;
-
-                const shopName = viewingPartner.documents?.shopDoc || "Electricity_Bill.pdf";
-                const shopUrl = viewingPartner.documents?.shopDocUrl
-                  ? (viewingPartner.documents.shopDocUrl.startsWith("http") ? viewingPartner.documents.shopDocUrl : `/api/proxy${viewingPartner.documents.shopDocUrl.startsWith("/") ? "" : "/"}${viewingPartner.documents.shopDocUrl}`)
-                  : undefined;
+                const kycDocs = getPartnerKycDocuments(viewingPartner);
 
                 return (
                   <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-2.5">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Attached KYC Documents (3 Files)</span>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                      {/* PAN Card */}
-                      <div className="flex flex-col justify-between p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 gap-2">
-                        <div className="min-w-0">
-                          <span className="text-slate-800 dark:text-slate-200 font-bold block text-[11px]">📄 PAN Card</span>
-                          <span className="text-[10px] text-slate-400 font-mono block truncate" title={panName}>{panName}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-700/60">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewDocState({ 
-                              isOpen: true, 
-                              title: "PAN Card Document", 
-                              docName: panName,
-                              fileUrl: panUrl,
-                              uploadedBy: viewingPartner.name,
-                              category: "KYC IDENTIFICATION"
-                            })}
-                            className="flex-1 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 font-bold text-[10px] hover:bg-sky-500 hover:text-white flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>View</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => downloadFile(panUrl, panName, `PARTNER KYC DOCUMENT: PAN CARD\nPartner: ${viewingPartner.name}\nPAN: ${viewingPartner.panNumber || partnerKyc.panNumber}`)}
-                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
-                            title="Download PAN Card"
-                          >
-                            <Download className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Aadhaar Card */}
-                      <div className="flex flex-col justify-between p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 gap-2">
-                        <div className="min-w-0">
-                          <span className="text-slate-800 dark:text-slate-200 font-bold block text-[11px]">🪪 Aadhaar Card</span>
-                          <span className="text-[10px] text-slate-400 font-mono block truncate" title={adhaarName}>{adhaarName}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-700/60">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewDocState({ 
-                              isOpen: true, 
-                              title: "Aadhaar Card Document", 
-                              docName: adhaarName,
-                              fileUrl: adhaarUrl,
-                              uploadedBy: viewingPartner.name,
-                              category: "KYC ADDRESS PROOF"
-                            })}
-                            className="flex-1 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 font-bold text-[10px] hover:bg-sky-500 hover:text-white flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>View</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => downloadFile(adhaarUrl, adhaarName, `PARTNER KYC DOCUMENT: AADHAAR CARD\nPartner: ${viewingPartner.name}\nAadhaar: ${viewingPartner.adhaarNumber || partnerKyc.adhaarNumber}`)}
-                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
-                            title="Download Aadhaar Card"
-                          >
-                            <Download className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Office Premises Proof */}
-                      <div className="flex flex-col justify-between p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 gap-2">
-                        <div className="min-w-0">
-                          <span className="text-slate-800 dark:text-slate-200 font-bold block text-[11px]">🏢 Office Premises</span>
-                          <span className="text-[10px] text-slate-400 font-mono block truncate" title={shopName}>{shopName}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-700/60">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewDocState({ 
-                              isOpen: true, 
-                              title: "Office Premises & Business Proof", 
-                              docName: shopName,
-                              fileUrl: shopUrl,
-                              uploadedBy: viewingPartner.name,
-                              category: "COMMERCIAL PREMISES"
-                            })}
-                            className="flex-1 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 font-bold text-[10px] hover:bg-sky-500 hover:text-white flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>View</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => downloadFile(shopUrl, shopName, `PARTNER KYC DOCUMENT: PREMISES PROOF\nPartner: ${viewingPartner.name}\nOffice: ${viewingPartner.shopName || "Commercial Office"}`)}
-                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
-                            title="Download Office Proof"
-                          >
-                            <Download className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        {kycDocs.length > 0
+                          ? `Attached KYC Documents (${kycDocs.length} ${kycDocs.length === 1 ? "File" : "Files"})`
+                          : "Attached KYC Documents"}
+                      </span>
+                      {loadingDossierDocs && (
+                        <span className="text-[10px] text-slate-400 font-medium inline-flex items-center gap-1">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          Syncing...
+                        </span>
+                      )}
                     </div>
+
+                    {kycDocs.length === 0 ? (
+                      <div className="py-5 px-4 rounded-xl bg-white dark:bg-slate-800/60 border border-dashed border-slate-200 dark:border-slate-700 text-center">
+                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          No KYC documents attached
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                        {kycDocs.map((doc, idx) => {
+                          const docIcon = doc.type.toLowerCase().includes("pan")
+                            ? "📄"
+                            : doc.type.toLowerCase().includes("aadhaar") || doc.type.toLowerCase().includes("adhaar")
+                            ? "🪪"
+                            : doc.type.toLowerCase().includes("shop") || doc.type.toLowerCase().includes("office") || doc.type.toLowerCase().includes("premise")
+                            ? "🏢"
+                            : "📎";
+
+                          return (
+                            <div
+                              key={doc.id || `${doc.type}-${idx}`}
+                              className="flex flex-col justify-between p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 gap-2 min-w-0"
+                            >
+                              <div className="min-w-0">
+                                <span className="text-slate-800 dark:text-slate-200 font-bold block text-[11px] truncate">
+                                  {docIcon} {doc.title}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-mono block truncate" title={doc.fileName}>
+                                  {doc.fileName}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-700/60">
+                                <button
+                                  type="button"
+                                  disabled={!doc.resolvedUrl}
+                                  onClick={() =>
+                                    openAuthenticatedDocPreview({
+                                      title: doc.title,
+                                      fileName: doc.fileName,
+                                      resolvedUrl: doc.resolvedUrl,
+                                      uploadedBy: viewingPartner.name,
+                                      category: doc.category || "Partner KYC Document",
+                                    })
+                                  }
+                                  className="flex-1 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 font-bold text-[10px] hover:bg-sky-500 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>View</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!doc.resolvedUrl}
+                                  onClick={() => {
+                                    if (doc.resolvedUrl) {
+                                      downloadAuthenticatedDoc(doc.resolvedUrl, doc.fileName);
+                                    }
+                                  }}
+                                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-blue-600 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                  title={`Download ${doc.title}`}
+                                >
+                                  <Download className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -2156,20 +2309,14 @@ export default function PartnersManagePage() {
                 const displayPan = verifyingPartner.panNumber || partnerKyc.panNumber;
                 const displayAadhaar = verifyingPartner.adhaarNumber || partnerKyc.adhaarNumber;
 
-                const panName = verifyingPartner.documents?.panDoc || "PAN_Card.pdf";
-                const panUrl = verifyingPartner.documents?.panDocUrl
-                  ? (verifyingPartner.documents.panDocUrl.startsWith("http") ? verifyingPartner.documents.panDocUrl : `/api/proxy${verifyingPartner.documents.panDocUrl.startsWith("/") ? "" : "/"}${verifyingPartner.documents.panDocUrl}`)
-                  : undefined;
+                const panName = verifyingPartner.documents?.panDoc || "Not uploaded";
+                const panUrl = resolvePartnerDocUrl(verifyingPartner.documents?.panDocUrl);
 
-                const adhaarName = verifyingPartner.documents?.adhaarDoc || "Aadhaar_Verified.pdf";
-                const adhaarUrl = verifyingPartner.documents?.adhaarDocUrl
-                  ? (verifyingPartner.documents.adhaarDocUrl.startsWith("http") ? verifyingPartner.documents.adhaarDocUrl : `/api/proxy${verifyingPartner.documents.adhaarDocUrl.startsWith("/") ? "" : "/"}${verifyingPartner.documents.adhaarDocUrl}`)
-                  : undefined;
+                const adhaarName = verifyingPartner.documents?.adhaarDoc || "Not uploaded";
+                const adhaarUrl = resolvePartnerDocUrl(verifyingPartner.documents?.adhaarDocUrl);
 
-                const shopName = verifyingPartner.documents?.shopDoc || "Electricity_Bill.pdf";
-                const shopUrl = verifyingPartner.documents?.shopDocUrl
-                  ? (verifyingPartner.documents.shopDocUrl.startsWith("http") ? verifyingPartner.documents.shopDocUrl : `/api/proxy${verifyingPartner.documents.shopDocUrl.startsWith("/") ? "" : "/"}${verifyingPartner.documents.shopDocUrl}`)
-                  : undefined;
+                const shopName = verifyingPartner.documents?.shopDoc || "Not uploaded";
+                const shopUrl = resolvePartnerDocUrl(verifyingPartner.documents?.shopDocUrl);
 
                 return (
                   <div className="space-y-2.5">
@@ -2410,7 +2557,12 @@ export default function PartnersManagePage() {
       {previewDocState?.isOpen && (
         <UniversalFilePreviewModal
           isOpen={previewDocState.isOpen}
-          onClose={() => setPreviewDocState(null)}
+          onClose={() => {
+            if (previewDocState.fileUrl?.startsWith("blob:")) {
+              URL.revokeObjectURL(previewDocState.fileUrl);
+            }
+            setPreviewDocState(null);
+          }}
           title={previewDocState.title}
           fileName={previewDocState.docName}
           fileUrl={previewDocState.fileUrl}

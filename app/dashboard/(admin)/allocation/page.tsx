@@ -287,32 +287,8 @@ export default function AllocationPage() {
   }, [selectedTask, taskDocsMap]);
 
   const qualifiedUsers = useMemo(() => {
-    if (!selectedTask) return users.filter((u) => u.status === "Active");
-    const taskCat = (selectedTask.category || selectedTask.service || "").toLowerCase();
-
-    const matches = users.filter((u) => {
-      if (u.status !== "Active") return false;
-      const allSkills = (u.skills && u.skills.length > 0 ? u.skills : [u.skill]).join(" ").toLowerCase();
-      const role = u.role.toLowerCase();
-      const dept = u.dept.toLowerCase();
-
-      if (taskCat.includes("fssai") || taskCat.includes("food")) {
-        return allSkills.includes("fssai") || allSkills.includes("food") || role.includes("compliance") || dept.includes("operations");
-      }
-      if (taskCat.includes("gst") || taskCat.includes("tax") || taskCat.includes("itr") || taskCat.includes("accounting")) {
-        return role.includes("ca") || role.includes("accountant") || allSkills.includes("gst") || allSkills.includes("tax");
-      }
-      if (taskCat.includes("mca") || taskCat.includes("roc") || taskCat.includes("company") || taskCat.includes("incorporation")) {
-        return role.includes("cs") || role.includes("secretary") || allSkills.includes("mca") || allSkills.includes("roc");
-      }
-      if (taskCat.includes("trademark") || taskCat.includes("ip") || taskCat.includes("legal") || taskCat.includes("shop")) {
-        return role.includes("legal") || allSkills.includes("trademark") || allSkills.includes("legal");
-      }
-      return true;
-    });
-
-    return matches.length > 0 ? matches : users.filter((u) => u.status === "Active");
-  }, [users, selectedTask]);
+    return users.filter((u) => u.status === "Active");
+  }, [users]);
 
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault();

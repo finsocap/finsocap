@@ -265,7 +265,7 @@ export const taskService = {
                   })
                   .map((d: any, idx: number) => ({
                   id: `deliverable-${d.id || idx + 1}`,
-                  fileName: d.title || d.fileName || "Work_Deliverable.pdf",
+                  fileName: d.fileName || d.originalName || d.title || "Work_Deliverable.pdf",
                   fileSize: d.sizeBytes
                     ? d.sizeBytes > 1024 * 1024
                       ? `${(d.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
@@ -348,7 +348,7 @@ export const taskService = {
           partnerContact: apiTask.partnerContact || "",
           clientName: apiTask.clientName || apiTask.customerName || "Client",
           clientContact: apiTask.contactNumber || "",
-          nameOfBusiness: apiTask.nameOfBusiness || apiTask.businessName || "—",
+          nameOfBusiness: apiTask.nameOfBusiness || apiTask.businessName || apiTask.answers?.businessName || "—",
           taskCategory: apiTask.taskCategory || "Compliance",
           serviceName: apiTask.serviceName || "Service",
           status: mapBackendTaskStatus(apiTask.status) as TaskStatus,

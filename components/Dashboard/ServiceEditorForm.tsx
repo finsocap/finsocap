@@ -890,7 +890,7 @@ export default function ServiceEditorForm({ initialData, isEditMode = false }: S
 
                   <div className="space-y-2">
                     {yearFees.map((tier, idx) => {
-                      const total = (Number(tier.professionalFee) || 0) + (Number(tier.governmentFee) || 0) + (Number(tier.partnerProfit) || 0);
+                      const companyProfit = (Number(tier.professionalFee) || 0) - (Number(tier.governmentFee) || 0) - (Number(tier.partnerProfit) || 0);
                       return (
                         <div
                           key={tier.id}
@@ -958,9 +958,9 @@ export default function ServiceEditorForm({ initialData, isEditMode = false }: S
                           </div>
 
                           <div className="col-span-4 sm:col-span-2 lg:col-span-2 text-right">
-                            <span className="text-[10px] text-slate-400 block font-bold">Total</span>
-                            <span className="font-black text-slate-900 dark:text-white font-mono text-[11px]">
-                              ₹{total.toLocaleString("en-IN")}
+                            <span className="text-[10px] text-slate-400 block font-bold">Company Profit</span>
+                            <span className={`font-black font-mono text-[11px] ${companyProfit < 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white"}`}>
+                              ₹{companyProfit.toLocaleString("en-IN")}
                             </span>
                           </div>
 

@@ -1,8 +1,10 @@
 "use client";
 
-import { X, Download, FileText, CheckCircle2, ExternalLink } from "lucide-react";
+import { X, Download, FileText, CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
 import ModalHeaderBanner from "./ModalHeaderBanner";
-import { downloadFile, createDigitalDocBlobUrl } from "@/lib/fileViewer";
+import { downloadFile, createDigitalDocBlobUrl, resolveSafeDocUrl } from "@/lib/fileViewer";
+import { getAuthToken } from "@/lib/api/apiClient";
+import * as XLSX from "xlsx";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -29,7 +31,9 @@ export default function UniversalFilePreviewModal({
 }: UniversalFilePreviewModalProps) {
   const [mounted, setMounted] = useState(false);
   const [activeBlobUrl, setActiveBlobUrl] = useState<string | null>(null);
-
+  const [detectedMime, setDetectedMime] = useState<string>("");
+  const [excelRows, setExcelRows] = useState<string[][] | null>(null);
+  const [isLoadingFile, setIsLoadingFile] = useState(false);
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
@@ -38,6 +42,9 @@ export default function UniversalFilePreviewModal({
 
   useEffect(() => {
     setImgError(false);
+    setExcelRows(null);
+    setDetectedMime("");
+
     if (!isOpen) {
       if (activeBlobUrl) {
         URL.revokeObjectURL(activeBlobUrl);
@@ -46,17 +53,78 @@ export default function UniversalFilePreviewModal({
       return;
     }
 
-    if (!fileUrl || fileUrl === "#") {
+    const resolvedFileUrl = resolveSafeDocUrl(fileUrl);
+    if (!resolvedFileUrl) {
       const generated = createDigitalDocBlobUrl(fileName, title, `Owner: ${uploadedBy || "Authorized User"} -- Status: Authenticated`);
       setActiveBlobUrl(generated);
+      setDetectedMime("application/pdf");
+      return;
     }
+
+    let cancelled = false;
+    const loadPreviewBlob = async () => {
+      setIsLoadingFile(true);
+      try {
+        const token = getAuthToken();
+        const res = await fetch(resolvedFileUrl, {
+          headers: token && !resolvedFileUrl.startsWith("blob:") && !resolvedFileUrl.startsWith("data:") ? { Authorization: `Bearer ${token}` } : {},
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (cancelled) return;
+
+        const mime = (blob.type || "").toLowerCase();
+        setDetectedMime(mime);
+
+        const lowerName = fileName.toLowerCase();
+        const isExcel =
+          lowerName.endsWith(".xlsx") ||
+          lowerName.endsWith(".xls") ||
+          lowerName.endsWith(".csv") ||
+          mime.includes("spreadsheetml") ||
+          mime.includes("ms-excel") ||
+          mime.includes("text/csv");
+
+        if (isExcel) {
+          const buf = await blob.arrayBuffer();
+          const wb = XLSX.read(buf, { type: "array" });
+          const firstSheet = wb.SheetNames[0];
+          if (firstSheet) {
+            const rows = XLSX.utils.sheet_to_json<string[]>(wb.Sheets[firstSheet], { header: 1 });
+            setExcelRows(rows.slice(0, 100));
+          }
+        }
+
+        const objUrl = URL.createObjectURL(blob);
+        setActiveBlobUrl(objUrl);
+      } catch {
+        // Fallback: use original fileUrl directly
+      } finally {
+        if (!cancelled) setIsLoadingFile(false);
+      }
+    };
+
+    loadPreviewBlob();
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, fileUrl, fileName, title, uploadedBy]);
 
   if (!isOpen) return null;
 
-  const effectiveUrl = fileUrl && fileUrl !== "#" ? fileUrl : activeBlobUrl;
-  const isRealUrl = Boolean(effectiveUrl && (effectiveUrl.startsWith("http") || effectiveUrl.startsWith("/api") || effectiveUrl.startsWith("blob:")));
-  const isImage = (fileName.toLowerCase().endsWith(".png") || fileName.toLowerCase().endsWith(".jpg") || fileName.toLowerCase().endsWith(".jpeg") || fileName.toLowerCase().endsWith(".webp")) && !imgError;
+  const effectiveUrl = activeBlobUrl || (fileUrl && fileUrl !== "#" ? fileUrl : null);
+  const isRealUrl = Boolean(effectiveUrl && (effectiveUrl.startsWith("http") || effectiveUrl.startsWith("/api") || effectiveUrl.startsWith("blob:") || effectiveUrl.startsWith("data:")));
+  const lowerName = fileName.toLowerCase();
+  const isImage =
+    (detectedMime.startsWith("image/") ||
+      lowerName.endsWith(".png") ||
+      lowerName.endsWith(".jpg") ||
+      lowerName.endsWith(".jpeg") ||
+      lowerName.endsWith(".webp") ||
+      lowerName.endsWith(".gif")) &&
+    !imgError;
+  const isPdf = detectedMime.includes("pdf") || lowerName.endsWith(".pdf");
 
   const modalContent = (
     <div className="fixed inset-0 z-[999999] flex items-center justify-center p-3 sm:p-4 bg-slate-900/80 backdrop-blur-xs animate-in fade-in">
@@ -72,22 +140,42 @@ export default function UniversalFilePreviewModal({
 
         {/* Document Content View / Viewer Canvas */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 overflow-hidden">
-          {isRealUrl && isImage ? (
+          {isLoadingFile ? (
+            <div className="h-72 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+              <span className="text-xs font-semibold">Loading document preview...</span>
+            </div>
+          ) : excelRows && excelRows.length > 0 ? (
+            <div className="max-h-96 overflow-auto p-3 bg-white dark:bg-slate-950">
+              <table className="w-full text-left border-collapse text-xs">
+                <tbody>
+                  {excelRows.map((row, rIdx) => (
+                    <tr
+                      key={rIdx}
+                      className={rIdx === 0 ? "bg-slate-100 dark:bg-slate-800 font-bold" : "border-t border-slate-100 dark:border-slate-800"}
+                    >
+                      {(Array.isArray(row) ? row : []).map((cell, cIdx) => (
+                        <td key={cIdx} className="px-2.5 py-1.5 border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
+                          {String(cell ?? "")}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : isRealUrl && isImage ? (
             <div className="p-6 flex items-center justify-center bg-slate-100 dark:bg-slate-950/60 max-h-96 overflow-hidden">
               <img
                 src={effectiveUrl || ""}
                 alt={fileName}
                 onError={() => {
                   setImgError(true);
-                  if (!activeBlobUrl) {
-                    const generated = createDigitalDocBlobUrl(fileName, title, `Owner: ${uploadedBy || "Authorized User"} -- Status: Authenticated`);
-                    setActiveBlobUrl(generated);
-                  }
                 }}
                 className="max-h-80 max-w-full object-contain rounded-xl shadow-md"
               />
             </div>
-          ) : isRealUrl && (fileName.toLowerCase().endsWith(".pdf") || Boolean(activeBlobUrl) || (effectiveUrl && effectiveUrl.startsWith("blob:"))) ? (
+          ) : isRealUrl && isPdf ? (
             <div className="h-96 w-full">
               <iframe
                 src={effectiveUrl || ""}

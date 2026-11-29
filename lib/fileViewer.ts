@@ -1,6 +1,27 @@
 /**
  * Universal File Preview & Download Utility for FinSoCap Dashboard
  */
+import { getAuthToken } from "@/lib/api/apiClient";
+
+export function resolveSafeDocUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl || !rawUrl.trim() || rawUrl.trim() === "#") return undefined;
+  let trimmed = rawUrl.trim();
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      trimmed = `${parsed.pathname}${parsed.search}`;
+    } catch {
+      trimmed = trimmed.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, "");
+    }
+  }
+  if (trimmed.startsWith("blob:") || trimmed.startsWith("data:") || trimmed.startsWith("/api/proxy")) {
+    return trimmed;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return `/api/proxy${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
+}
 
 export function createDigitalDocBlobUrl(fileName: string, title?: string, customBodyText?: string): string {
   if (typeof window === "undefined") return "";
@@ -131,14 +152,15 @@ export function downloadFile(urlOrContent?: string, fileName: string = "document
     }
   }
 
-  // 2. If it is a real URL (starts with /api, http, blob:)
-  if (urlOrContent && (
-    urlOrContent.startsWith("http") || 
-    urlOrContent.startsWith("/api") || 
-    urlOrContent.startsWith("blob:")
-  )) {
-    // Fetch blob and trigger direct download to guarantee correct file naming and bypass browser navigation blocking
-    fetch(urlOrContent)
+  // 2. If it is a real URL (resolved safely via proxy for relative/localhost paths)
+  const resolvedUrl = resolveSafeDocUrl(urlOrContent);
+  if (resolvedUrl) {
+    const token = getAuthToken();
+    const needsAuth = !resolvedUrl.startsWith("blob:") && !resolvedUrl.startsWith("data:");
+    fetch(resolvedUrl, {
+      headers: needsAuth && token ? { Authorization: `Bearer ${token}` } : {},
+      cache: "no-store",
+    })
       .then((res) => {
         if (!res.ok) throw new Error("HTTP error " + res.status);
         return res.blob();
@@ -156,7 +178,7 @@ export function downloadFile(urlOrContent?: string, fileName: string = "document
       .catch((err) => {
         console.warn("[downloadFile] Direct blob fetch failed, falling back to window open:", err);
         const link = document.createElement("a");
-        link.href = urlOrContent;
+        link.href = resolvedUrl;
         link.download = fileName;
         link.target = "_blank";
         document.body.appendChild(link);

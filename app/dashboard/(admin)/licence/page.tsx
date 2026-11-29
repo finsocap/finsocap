@@ -87,26 +87,33 @@ export default function LicenceReportPage() {
         (p) => p.name?.toLowerCase() === t.partner?.toLowerCase() || p.partnerId?.toLowerCase() === t.partner?.toLowerCase()
       );
 
-      const realPartner = t.partner && t.partner !== "Test Partner"
-        ? t.partner
-        : matchedFromStore?.partner && matchedFromStore.partner !== "Test Partner"
-        ? matchedFromStore.partner
-        : matchedFromApi?.partnerName && matchedFromApi.partnerName !== "Test Partner"
-        ? matchedFromApi.partnerName
-        : "HQ";
+      const realPartner = t.partner || matchedFromStore?.partner || matchedFromApi?.partnerName || "—";
 
-      const realClient = t.client && t.client !== "Test Client"
-        ? t.client
-        : matchedFromStore?.client && matchedFromStore.client !== "Test Client"
-        ? matchedFromStore.client
-        : matchedFromApi?.clientName && matchedFromApi.clientName !== "Test Client"
-        ? matchedFromApi.clientName
-        : "-";
+      const realClient = t.client || matchedFromStore?.client || matchedFromApi?.clientName || "—";
 
-      const resolvedPartnerPhone = t.partnerPhone || matchedPartner?.phone || matchedFromStore?.partnerPhone || "-";
-      const resolvedClientPhone = t.phone || matchedFromStore?.phone || "-";
-      const licenceNum = matchedFromStore?.number || matchedFromApi?.licenceNumber || t.license || `LIC-${String(t.numericId || t.id).replace(/\D/g, "").slice(0, 8) || "211700"}`;
-      const realPwd = localPasswordMap[licenceNum] || localPasswordMap[t.id] || (matchedFromStore?.password && !matchedFromStore.password.includes("••••") ? matchedFromStore.password : "Abc@1234");
+      const resolvedPartnerPhone = t.partnerPhone || matchedPartner?.phone || matchedFromStore?.partnerPhone || "—";
+      const resolvedClientPhone = t.phone || matchedFromStore?.phone || "—";
+      const licenceNum = matchedFromStore?.number || matchedFromApi?.licenceNumber || t.license || "—";
+      const realPwd = localPasswordMap[licenceNum] || localPasswordMap[t.id] || (matchedFromStore?.password && !matchedFromStore.password.includes("••••") ? matchedFromStore.password : "");
+
+      const resolvedType =
+        matchedFromStore?.type ||
+        (matchedFromApi as any)?.licenceType ||
+        (matchedFromApi?.expiryDate ? "Renewal Licence" : "Permanent Licence");
+      const resolvedExpiry =
+        resolvedType.toLowerCase().includes("permanent")
+          ? "—"
+          : matchedFromStore?.expiry || matchedFromApi?.expiryDate || "—";
+
+      const computedStatus: LicenceModel["status"] = (() => {
+        if (resolvedExpiry === "—") return "Active";
+        const expMs = Date.parse(resolvedExpiry);
+        if (Number.isNaN(expMs)) return "Active";
+        const diffDays = Math.ceil((expMs - Date.now()) / (1000 * 60 * 60 * 24));
+        if (diffDays < 0) return "Expired";
+        if (diffDays <= 30) return "Expiring in 30 Days";
+        return "Active";
+      })();
 
       return {
         id: matchedFromApi ? String(matchedFromApi.id) : String(t.numericId || t.id),
@@ -117,18 +124,18 @@ export default function LicenceReportPage() {
         client: realClient,
         clientName: realClient,
         phone: resolvedClientPhone,
-        type: matchedFromApi?.serviceCategory ? matchedFromApi.serviceCategory.replace(/_/g, " ") : matchedFromStore?.type || t.category || "Standard Licence",
-        category: t.category || matchedFromApi?.serviceCategory || matchedFromStore?.category || "-",
-        service: t.service || matchedFromStore?.service || (matchedFromApi as any)?.serviceName || "-",
+        type: resolvedType,
+        category: t.category || (matchedFromApi?.serviceCategory ? toTitleCase(matchedFromApi.serviceCategory.replace(/_/g, " ")) : matchedFromStore?.category) || "—",
+        service: t.service || matchedFromStore?.service || (matchedFromApi as any)?.serviceName || "—",
         number: licenceNum,
-        issue: matchedFromApi?.issueDate || matchedFromStore?.issue || t.date || new Date().toISOString().slice(0, 10),
-        expiry: matchedFromApi?.expiryDate || matchedFromStore?.expiry || "2028-11-04",
-        user: matchedFromApi?.portalUserId || matchedFromStore?.user || "-",
+        issue: matchedFromStore?.issue || matchedFromApi?.issueDate || t.date || "—",
+        expiry: resolvedExpiry,
+        user: matchedFromStore?.user || matchedFromApi?.portalUserId || "—",
         password: realPwd,
-        status: "Active" as const,
-        url: true,
-        files: 1,
-        assignedTo: t.assignee || realPartner,
+        status: computedStatus,
+        url: Boolean((matchedFromApi as any)?.certificateUrl || matchedFromStore?.url),
+        files: Array.isArray(t.files) ? t.files.length : (matchedFromStore?.files ?? 0),
+        assignedTo: t.assignee || "—",
       };
     });
   }, [licences, licenceMetrics, tasks, partners]);
@@ -339,40 +346,60 @@ export default function LicenceReportPage() {
   }, [filteredLicences, currentPage, rowsPerPage]);
 
   // Handle Export
-  const handleExport = async () => {
-    try {
-      const csvStr = await reportsService.exportLicencesCsv();
-      if (csvStr && typeof csvStr === "string" && csvStr.length > 20) {
-        const blob = new Blob([csvStr], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.setAttribute("href", url);
-        link.setAttribute("download", `Finsocap_Licence_Registry_${new Date().toISOString().slice(0, 10)}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        showToast("Official Licences Registry exported via API successfully!");
-        return;
-      }
-    } catch (e) {
-      // fallback to client-side CSV
-    }
+  const handleExport = () => {
+    const escapeCsv = (val: unknown) => {
+      const str = String(val ?? "").replace(/"/g, '""');
+      return `"${str}"`;
+    };
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
+    const headers = [
+      "Task ID",
+      "Assigned To",
+      "Partner Name",
+      "Partner Number",
+      "Client Name",
+      "Client Number",
+      "Licence Type",
+      "Task Category",
+      "Service Name",
+      "Licence Number",
+      "Issue Date",
+      "Expiry Date",
+      "User ID",
+      "Status",
+    ];
+
+    const rows = filteredLicences.map((l) =>
       [
-        ["Task ID", "Partner Name", "Partner Contact", "Client Name", "Client Contact", "Licence Type", "Category", "Service", "Licence Number", "Issue Date", "Expiry Date", "User ID", "Status"].join(","),
-        ...filteredLicences.map((l) =>
-          [l.task, `"${l.partner}"`, l.partnerPhone, `"${l.client}"`, l.phone, `"${l.type}"`, `"${l.category}"`, `"${l.service}"`, l.number, l.issue, l.expiry, l.user, l.status].join(",")
-        ),
-      ].join("\n");
-    const encodedUri = encodeURI(csvContent);
+        l.task,
+        l.assignedTo || "-",
+        l.partner,
+        l.partnerPhone,
+        l.client,
+        l.phone,
+        l.type,
+        l.category,
+        l.service,
+        l.number,
+        l.issue,
+        l.expiry,
+        l.user,
+        l.status,
+      ]
+        .map(escapeCsv)
+        .join(",")
+    );
+
+    const csvStr = [headers.map(escapeCsv).join(","), ...rows].join("\n");
+    const blob = new Blob(["\uFEFF" + csvStr], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", url);
     link.setAttribute("download", `Finsocap_Licence_Report_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast("Licence Report exported to CSV successfully!");
   };
 
