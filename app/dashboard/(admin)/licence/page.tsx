@@ -810,7 +810,7 @@ export default function LicenceReportPage() {
                             className="font-mono font-bold text-xs text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
                             title={`Full Task ID: ${lic.task} (Click to open)`}
                           >
-                            {formatShortTaskId(lic.task)}
+                            {formatShortTaskId(lic.id || lic.task)}
                           </Link>
                           <button
                             type="button"

@@ -312,25 +312,53 @@ function ReportsPageContent() {
   };
 
   // Toggle Password Mask & Audit Reveal
-  const togglePassword = async (licenceNumber: string, licenceId?: string | number) => {
-    const isCurrentlyShown = !!showPasswordMap[licenceNumber];
+  const [revealedPasswords, setRevealedPasswords] = useState<Record<string, string>>({});
+  const [revealingId, setRevealingId] = useState<string | null>(null);
+
+  const extractPlainPassword = (res: any): string => {
+    return (
+      res?.data?.portalPasswordDecrypted ??
+      res?.data?.password ??
+      res?.data?.revealedPassword ??
+      res?.data?.decryptedPassword ??
+      res?.password ??
+      res?.revealedPassword ??
+      (typeof res?.data === "string" ? res.data : "")
+    ) || "";
+  };
+
+  const togglePassword = async (rowKey: string, licenceId?: string | number, fallbackPwd?: string) => {
+    const isCurrentlyShown = !!showPasswordMap[rowKey];
     if (isCurrentlyShown) {
-      setShowPasswordMap(prev => ({ ...prev, [licenceNumber]: false }));
+      setShowPasswordMap(prev => ({ ...prev, [rowKey]: false }));
+      return;
+    }
+
+    if (revealedPasswords[rowKey] || (fallbackPwd && !fallbackPwd.includes("••••"))) {
+      setShowPasswordMap(prev => ({ ...prev, [rowKey]: true }));
       return;
     }
 
     if (licenceId) {
+      setRevealingId(rowKey);
       try {
         const res = await reportsService.revealLicencePassword(licenceId);
-        if (res && res.data && res.data.portalPasswordDecrypted) {
-          setShowPasswordMap(prev => ({ ...prev, [licenceNumber]: true }));
+        const plainPassword = extractPlainPassword(res);
+        if (plainPassword) {
+          setRevealedPasswords(prev => ({ ...prev, [rowKey]: plainPassword }));
+          setShowPasswordMap(prev => ({ ...prev, [rowKey]: true }));
           return;
         }
-      } catch (err) {
-        console.warn("Server reveal password attempt:", err);
+        toast.error(res?.message || "Password not available for this licence.", "Reveal Failed");
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to reveal password.", "Reveal Error");
+      } finally {
+        setRevealingId(null);
       }
+      return;
     }
-    setShowPasswordMap(prev => ({ ...prev, [licenceNumber]: true }));
+
+    toast.error("Licence ID not found for password reveal.", "Reveal Error");
   };
 
   // Copy to clipboard
@@ -338,6 +366,35 @@ function ReportsPageContent() {
     navigator.clipboard.writeText(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 1500);
+  };
+
+  const handleCopyPassword = async (rowKey: string, fallbackPwd: string, licenceId?: string | number) => {
+    const existing = revealedPasswords[rowKey] || (fallbackPwd && !fallbackPwd.includes("••••") ? fallbackPwd : "");
+    if (existing) {
+      handleCopy(existing, rowKey);
+      toast.success("Password copied");
+      return;
+    }
+    if (!licenceId) {
+      toast.error("Licence ID not found for copying password.", "Copy Error");
+      return;
+    }
+    setRevealingId(rowKey);
+    try {
+      const res = await reportsService.revealLicencePassword(licenceId);
+      const plainPassword = extractPlainPassword(res);
+      if (plainPassword) {
+        setRevealedPasswords(prev => ({ ...prev, [rowKey]: plainPassword }));
+        handleCopy(plainPassword, rowKey);
+        toast.success("Password copied");
+        return;
+      }
+      toast.error(res?.message || "Password not available for this licence.", "Copy Failed");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to copy password.", "Copy Error");
+    } finally {
+      setRevealingId(null);
+    }
   };
 
   // Live REST API & Spreadsheet Export
@@ -2011,7 +2068,7 @@ function ReportsPageContent() {
                             className="font-mono font-bold text-xs text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
                             title={`Full Task ID: ${lic.taskId} (Click to open)`}
                           >
-                            {formatShortTaskId(lic.taskId)}
+                            {lic.numericTaskId ? String(lic.numericTaskId) : formatShortTaskId(lic.taskId)}
                           </Link>
                           <button
                             type="button"
@@ -2063,35 +2120,45 @@ function ReportsPageContent() {
                       <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-200">{lic.expiryDate}</td>
                       <td className="py-3 px-3 font-mono text-[11px] text-slate-700 dark:text-slate-300">{lic.userId}</td>
                       <td className="py-3 px-3 font-mono text-[11px] text-slate-500">
-                        <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900/60 px-2 py-1 rounded-lg border border-slate-200/80 dark:border-slate-800 w-fit">
-                          <span className="font-bold select-all text-slate-900 dark:text-white">
-                            {showPasswordMap[lic.licenceNumber] ? lic.passwordMasked : "••••••••"}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => togglePassword(lic.licenceNumber, (lic as any).id)}
-                            className="text-slate-400 hover:text-blue-600 dark:hover:text-sky-400 cursor-pointer p-0.5 transition-colors"
-                            title={showPasswordMap[lic.licenceNumber] ? "Hide Password" : "View Password"}
-                          >
-                            {showPasswordMap[lic.licenceNumber] ? (
-                              <EyeOff className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                            ) : (
-                              <Eye className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(lic.passwordMasked, lic.licenceNumber)}
-                            className="text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer p-0.5 transition-colors"
-                            title="Copy Password"
-                          >
-                            {copiedKey === lic.licenceNumber ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-500" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        </div>
+                        {(() => {
+                          const rowKey = String((lic as any).id || lic.taskId || lic.licenceNumber);
+                          const displayPwd = revealedPasswords[rowKey] || (lic.passwordMasked && !lic.passwordMasked.includes("••••") ? lic.passwordMasked : "");
+                          const isShown = !!showPasswordMap[rowKey];
+                          const isBusy = revealingId === rowKey;
+                          return (
+                            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900/60 px-2 py-1 rounded-lg border border-slate-200/80 dark:border-slate-800 w-fit">
+                              <span className="font-bold select-all text-slate-900 dark:text-white">
+                                {isBusy ? "Loading..." : isShown ? (displayPwd || "—") : "••••••••"}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => togglePassword(rowKey, (lic as any).id, lic.passwordMasked)}
+                                className="text-slate-400 hover:text-blue-600 dark:hover:text-sky-400 cursor-pointer p-0.5 transition-colors disabled:opacity-50"
+                                title={isShown ? "Hide Password" : "View Password"}
+                              >
+                                {isShown ? (
+                                  <EyeOff className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleCopyPassword(rowKey, lic.passwordMasked, (lic as any).id)}
+                                className="text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer p-0.5 transition-colors disabled:opacity-50"
+                                title="Copy Password"
+                              >
+                                {copiedKey === rowKey ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-3 text-center">
                         <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 dark:text-slate-400">

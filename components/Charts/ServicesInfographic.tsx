@@ -133,7 +133,7 @@ export default function ServicesInfographic({ services = [], tasks = [] }: Servi
     timelineData[timelineData.length - 1].val = currentRate;
 
     const vals = timelineData.map((t) => t.val);
-    const minVal = Math.max(50, Math.min(...vals) - 10);
+    const minVal = Math.max(0, Math.min(...vals) - 10);
     const maxVal = Math.min(105, Math.max(...vals) + 10);
     const range = maxVal - minVal || 1;
 
@@ -143,7 +143,8 @@ export default function ServicesInfographic({ services = [], tasks = [] }: Servi
 
     const coords = timelineData.map((t, i) => {
       const x = i * stepX;
-      const y = height - ((t.val - minVal) / range) * height;
+      const rawY = height - ((t.val - minVal) / range) * height;
+      const y = Math.max(4, Math.min(height - 4, rawY));
       return { x, y, val: t.val, label: t.label };
     });
 
@@ -155,10 +156,12 @@ export default function ServicesInfographic({ services = [], tasks = [] }: Servi
       const p2 = coords[i + 1];
       const p3 = coords[i + 2] || p2;
 
+      const minY = Math.min(p1.y, p2.y);
+      const maxY = Math.max(p1.y, p2.y);
       const cp1x = p1.x + (p2.x - p0.x) / 6;
-      const cp1y = p1.y + (p2.y - p0.y) / 6;
+      const cp1y = Math.max(minY, Math.min(maxY, p1.y + (p2.y - p0.y) / 6));
       const cp2x = p2.x - (p3.x - p1.x) / 6;
-      const cp2y = p2.y - (p3.y - p1.y) / 6;
+      const cp2y = Math.max(minY, Math.min(maxY, p2.y - (p3.y - p1.y) / 6));
 
       pathD += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
     }

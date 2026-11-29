@@ -524,7 +524,7 @@ export default function PaymentVerificationsPage() {
                     return (
                       <tr key={req.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="py-3 px-3.5 whitespace-nowrap">
-                          <TaskIdBadge id={req.requestCode || `#${req.taskId}`} />
+                          <TaskIdBadge id={String(req.taskId || req.id)} />
                         </td>
                         <td className="py-3 px-3.5 font-bold text-slate-900 dark:text-white">
                           {toTitleCase(req.serviceName)}
@@ -679,7 +679,7 @@ export default function PaymentVerificationsPage() {
                   paginatedCompletedTasks.map((task) => (
                     <tr key={task.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                       <td className="py-3 px-3.5 whitespace-nowrap">
-                        <TaskIdBadge id={task.requestCode || `#${task.id}`} href={`/dashboard/tasks/${task.id}`} />
+                        <TaskIdBadge id={String(task.id)} href={`/dashboard/tasks/${task.id}`} />
                       </td>
                       <td className="py-3 px-3.5 font-bold text-slate-900 dark:text-white">
                         {toTitleCase(task.serviceName || task.service || "Service")}

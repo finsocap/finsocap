@@ -804,7 +804,7 @@ export default function TasksPage() {
                           className="font-mono font-bold text-xs text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
                           title={`Full Task ID: ${t.id} (Click to open)`}
                         >
-                          {formatShortTaskId(t.id)}
+                          {t.numericId ? String(t.numericId) : formatShortTaskId(t.id)}
                         </Link>
 
                         <button

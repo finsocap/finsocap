@@ -583,7 +583,7 @@ export default function AllocationPage() {
                 searchPlaceholder="Search task ID, client, or service..."
                 options={unassignedTasks.map((t) => ({
                   value: t.id,
-                  label: `${formatShortTaskId(t.id)} • ${toTitleCase(t.client)} • ${toTitleCase(t.service)}`,
+                  label: `${t.numericId || formatShortTaskId(t.id)} • ${toTitleCase(t.client)} • ${toTitleCase(t.service)}`,
                   subtitle: t.business ? `Business: ${toTitleCase(t.business)}` : undefined,
                 }))}
               />
@@ -821,7 +821,7 @@ export default function AllocationPage() {
                           }`}
                         >
                           <td className="py-2.5 px-3 whitespace-nowrap">
-                            <TaskIdBadge id={t.id} />
+                            <TaskIdBadge id={t.numericId ? String(t.numericId) : t.id} />
                           </td>
                           <td className="py-2.5 px-3">
                             <span className="font-bold text-slate-900 dark:text-white block">
@@ -932,7 +932,7 @@ export default function AllocationPage() {
                     assignedTasks.map((task) => (
                       <tr key={task.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <TaskIdBadge id={task.id} href={`/dashboard/tasks/${task.id}`} />
+                          <TaskIdBadge id={task.numericId ? String(task.numericId) : task.id} href={`/dashboard/tasks/${task.id}`} />
                         </td>
                         <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">
                           {toTitleCase(task.client)}

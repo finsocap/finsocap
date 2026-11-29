@@ -1018,7 +1018,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
                   <span>FINSOCAP INTELLIGENCE SUITE</span>
                 </span>
                 <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 hidden sm:inline">
-                  • <Link href="/dashboard/tasks" className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors">Tasks</Link> &rsaquo; <span className="font-mono font-bold text-blue-600 dark:text-sky-400">{task.id}</span>
+                  • <Link href="/dashboard/tasks" className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors">Tasks</Link> &rsaquo; <span className="font-mono font-bold text-blue-600 dark:text-sky-400">{task.numericId || task.id}</span>
                 </span>
               </div>
 
@@ -2173,7 +2173,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
                     <input
                       type="text"
                       disabled
-                      value={task.id}
+                      value={task.numericId ? String(task.numericId) : task.id}
                       className="w-full px-3 py-2 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl font-mono font-bold text-slate-500 dark:text-slate-400"
                     />
                   </div>
