@@ -197,16 +197,16 @@ export default function ClientsPage() {
       if (kpiFilter === "PARTNER_REFERRED" && (!c.partner || c.partner.toLowerCase() === "direct")) return false;
 
       // Status Filter
-      if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
+      if (statusFilter !== "ALL" && (c.status || "").toLowerCase() !== statusFilter.toLowerCase()) return false;
 
       // Search Query
       if (search.trim()) {
-        const q = search.toLowerCase();
+        const q = search.toLowerCase().trim();
         return (
-          c.name.toLowerCase().includes(q) ||
-          c.phone.includes(q) ||
-          c.business.toLowerCase().includes(q) ||
-          c.partner.toLowerCase().includes(q)
+          (c.name || "").toLowerCase().includes(q) ||
+          (c.phone || "").toLowerCase().includes(q) ||
+          (c.business || "").toLowerCase().includes(q) ||
+          (c.partner || "").toLowerCase().includes(q)
         );
       }
       return true;

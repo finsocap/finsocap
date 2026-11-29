@@ -94,7 +94,7 @@ export default function LicenceReportPage() {
       const resolvedPartnerPhone = t.partnerPhone || matchedPartner?.phone || matchedFromStore?.partnerPhone || "—";
       const resolvedClientPhone = t.phone || matchedFromStore?.phone || "—";
       const licenceNum = matchedFromStore?.number || matchedFromApi?.licenceNumber || t.license || "—";
-      const realPwd = localPasswordMap[licenceNum] || localPasswordMap[t.id] || (matchedFromStore?.password && !matchedFromStore.password.includes("••••") ? matchedFromStore.password : "");
+      const realPwd = localPasswordMap[licenceNum] || localPasswordMap[t.id] || (matchedFromApi as any)?.portalPassword || (matchedFromStore?.password && !matchedFromStore.password.includes("••••") ? matchedFromStore.password : "");
 
       const resolvedType =
         matchedFromStore?.type ||
@@ -915,7 +915,7 @@ export default function LicenceReportPage() {
                         {lic.password ? (
                           <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900/60 px-2 py-1 rounded-lg border border-slate-200/80 dark:border-slate-800 w-fit">
                             <span className="font-bold select-all text-slate-900 dark:text-white">
-                              {isPasswordShown ? lic.password : "••••••••"}
+                              {lic.password || "—"}
                             </span>
                             <button
                               type="button"

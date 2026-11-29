@@ -894,17 +894,9 @@ export default function TasksPage() {
                       {t.taskDate}
                     </td>
 
-                    {/* Actions -> Edit (Admin/Staff) + Open */}
+                    {/* Actions -> Open */}
                     <td className="py-3 px-3.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditTask(t)}
-                          className="btn-glass-modern text-xs py-1 px-2.5 cursor-pointer inline-flex items-center gap-1 hover:text-blue-600 transition-all"
-                        >
-                          <Edit3 className="w-3 h-3" />
-                          <span>Edit</span>
-                        </button>
                         <Link
                           href={`/dashboard/tasks/${t.id}`}
                           className="btn-glass-modern text-xs py-1 px-3.5 cursor-pointer inline-flex items-center gap-1.5 hover:bg-blue-600 hover:text-white transition-all shadow-xs"

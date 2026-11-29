@@ -34,6 +34,15 @@ export default function DashboardLayout({
         return;
       }
 
+      const role = String(parsed?.user?.role || parsed?.role || "").toUpperCase();
+      if (role === "PARTNER" || role === "CLIENT") {
+        localStorage.removeItem("finsocap_user_session");
+        localStorage.removeItem("finsocap_auth_token");
+        localStorage.removeItem("token");
+        router.replace("/dashboard/login?partner_blocked=true");
+        return;
+      }
+
       // Check JWT Token expiration (if token contains exp payload)
       const token = parsed?.token || parsed?.user?.token;
       if (token && typeof token === "string" && token.includes(".")) {

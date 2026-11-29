@@ -45,9 +45,12 @@ export default function SalesTeamReportPage() {
   const salesData: SalesPersonPerf[] = useMemo(() => {
     return partners.map((p) => {
       const pTasks = tasks.filter((t) => {
+        const tPartner = (t.partner || "").toLowerCase().trim();
+        const pName = (p.name || "").toLowerCase().trim();
+        const pId = (p.partnerId || "").toLowerCase().trim();
         const matchesPartner =
-          t.partner?.toLowerCase().includes(p.name.toLowerCase()) ||
-          t.partner?.toLowerCase().includes(p.partnerId?.toLowerCase() || "");
+          (pName && tPartner === pName) ||
+          (pId && tPartner === pId);
         if (!matchesPartner) return false;
         if (dateRange && !isDateWithinRange(t.date || t.due, dateRange)) {
           return false;

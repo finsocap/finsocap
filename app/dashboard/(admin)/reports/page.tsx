@@ -480,9 +480,9 @@ function ReportsPageContent() {
         const aId = String(t.assigneeId || "").trim();
         const matchesAssignee =
           (uId && aId && uId === aId) ||
-          (uName && a.includes(uName)) ||
-          (uName && uName.includes(a)) ||
-          (uEmail && a.includes(uEmail)) ||
+          (uName && a && a.includes(uName)) ||
+          (uName && a && uName.includes(a)) ||
+          (uEmail && a && a.includes(uEmail)) ||
           (isOp && tasks.length > 0); // for staff viewing own tasks, tasks in store are already scoped to them
         if (!matchesAssignee) return false;
         if (dateRange && !isDateWithinRange(t.date || t.due, dateRange)) {
@@ -717,24 +717,26 @@ function ReportsPageContent() {
         (p) => p.name?.toLowerCase() === t.partner?.toLowerCase() || p.partnerId?.toLowerCase() === t.partner?.toLowerCase()
       );
 
-      const realPartner = t.partner && t.partner !== "Test Partner" 
-        ? t.partner 
-        : matchedLicence?.partner && matchedLicence.partner !== "Test Partner"
-        ? matchedLicence.partner
-        : "HQ";
+      const realPartner = t.partner || matchedLicence?.partner || "—";
+      const realClient = t.client || matchedLicence?.client || "—";
 
-      const realClient = t.client && t.client !== "Test Client"
-        ? t.client
-        : matchedLicence?.client && matchedLicence.client !== "Test Client"
-        ? matchedLicence.client
-        : "-";
-
-      const resolvedPartnerPhone = t.partnerPhone || matchedPartner?.phone || matchedLicence?.partnerPhone || "-";
-      const resolvedClientPhone = t.phone || matchedLicence?.phone || "-";
-      const licenceNum = matchedLicence?.number || t.license || `LIC-${String(t.numericId || t.id).replace(/\D/g, "").slice(0, 8) || "211700"}`;
-      const realPwd = localPasswordMap[licenceNum] || localPasswordMap[t.id] || (matchedLicence?.password && !matchedLicence.password.includes("••••") ? matchedLicence.password : "Abc@1234");
+      const resolvedPartnerPhone = t.partnerPhone || matchedPartner?.phone || matchedLicence?.partnerPhone || "—";
+      const resolvedClientPhone = t.phone || matchedLicence?.phone || "—";
+      const licenceNum = matchedLicence?.number || t.license || "—";
+      const realPwd = localPasswordMap[licenceNum] || localPasswordMap[t.id] || (matchedLicence?.password && !matchedLicence.password.includes("••••") ? matchedLicence.password : "");
 
       const numericTaskId = t.numericId || (Number(String(t.id).replace(/\D/g, "")) || 0);
+      const resolvedType = matchedLicence?.type || (matchedLicence?.expiry ? "Renewal Licence" : "Permanent Licence");
+      const resolvedExpiry = resolvedType.toLowerCase().includes("permanent") ? "—" : matchedLicence?.expiry || "—";
+      const computedStatus: "Active" | "Expiring in 30 Days" | "Expired" = (() => {
+        if (resolvedExpiry === "—") return "Active";
+        const expMs = Date.parse(resolvedExpiry);
+        if (Number.isNaN(expMs)) return "Active";
+        const diffDays = Math.ceil((expMs - Date.now()) / (1000 * 60 * 60 * 24));
+        if (diffDays < 0) return "Expired";
+        if (diffDays <= 30) return "Expiring in 30 Days";
+        return "Active";
+      })();
 
       return {
         id: matchedLicence ? String(matchedLicence.id) : String(t.numericId || t.id),
@@ -744,18 +746,18 @@ function ReportsPageContent() {
         partnerNumber: resolvedPartnerPhone,
         clientName: realClient,
         clientNumber: resolvedClientPhone,
-        licenceType: matchedLicence?.type || t.category || "Standard Licence",
-        taskCategory: t.category || matchedLicence?.category || "-",
-        serviceName: t.service || matchedLicence?.service || "-",
+        licenceType: resolvedType,
+        taskCategory: t.category || matchedLicence?.category || "—",
+        serviceName: t.service || matchedLicence?.service || "—",
         licenceNumber: licenceNum,
-        issueDate: matchedLicence?.issue || t.date || new Date().toISOString().slice(0, 10),
-        expiryDate: matchedLicence?.expiry || "2028-11-04",
-        userId: matchedLicence?.user || "-",
+        issueDate: matchedLicence?.issue || t.date || "—",
+        expiryDate: resolvedExpiry,
+        userId: matchedLicence?.user || "—",
         passwordMasked: realPwd,
-        attachmentsCount: matchedLicence?.files ?? (t.files?.length || 1),
-        status: "Active" as const,
-        urlLinked: true,
-        assignedTo: t.assignee || "-",
+        attachmentsCount: Array.isArray(t.files) ? t.files.length : (matchedLicence?.files ?? 0),
+        status: computedStatus,
+        urlLinked: Boolean(matchedLicence?.url),
+        assignedTo: t.assignee || "—",
       };
     });
   }, [tasks, licences, partners]);

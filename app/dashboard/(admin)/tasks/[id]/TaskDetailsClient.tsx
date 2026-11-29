@@ -906,7 +906,7 @@ export default function TaskDetailsClient({ id }: { id: string }) {
           selectedStaffFile,
           {
             title: finalFileName,
-            documentType: docType,
+            documentType: docType === "CERTIFICATE" ? "ACKNOWLEDGEMENT" : docType,
           },
           role
         );

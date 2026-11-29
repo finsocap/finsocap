@@ -614,7 +614,7 @@ export async function fetchLiveDbData(): Promise<void> {
           issue: matchedLicence?.issueDate || task.date || new Date().toISOString().slice(0, 10),
           expiry: matchedLicence?.expiryDate || "2028-11-04",
           user: matchedLicence?.portalUserId || "-",
-          password: matchedLicence?.portalPasswordMasked || "••••••••",
+          password: (matchedLicence as any)?.portalPassword || matchedLicence?.portalPasswordMasked || "",
           status: "Active" as const,
           url: true,
           files: 1,
