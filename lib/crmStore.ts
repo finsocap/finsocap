@@ -311,6 +311,25 @@ export function extractPartnerDocuments(rawPartner: any, summaryPartner?: any): 
   };
 }
 
+export function calculateNetPayableAmount(item: any, services: ServiceModel[]): number {
+  if (!item) return 0;
+  const grossAmount = Number(item.totalAmount ?? item.amount ?? item.professionalFee ?? 0);
+  const serviceName = (item.serviceName || item.service || "").toLowerCase().trim();
+  const matchedService = services.find(
+    (s) =>
+      (item.serviceId !== undefined && item.serviceId !== null && Number(s.id) === Number(item.serviceId)) ||
+      (serviceName && (s.name || "").toLowerCase().trim() === serviceName)
+  );
+  const partnerProfit = Number(
+    item.partnerProfit ??
+      item.partnerCommission ??
+      item.commissionAmount ??
+      matchedService?.partnerProfit ??
+      (item.partnerCommissionPercent ? (grossAmount * Number(item.partnerCommissionPercent)) / 100 : 0)
+  );
+  return Math.max(0, grossAmount - partnerProfit);
+}
+
 let isSyncInProgress = false;
 
 /**
@@ -549,6 +568,7 @@ export async function fetchLiveDbData(): Promise<void> {
           recurring: false,
           frequency: "One Time",
           price: s.startingClientPrice || 0,
+          partnerProfit: Number((s as any).partnerProfit ?? 0),
           gov: 0,
           time: (s as any).processingTime || (s.estimatedTurnaroundDays ? `${s.estimatedTurnaroundDays} Days` : "3 - 7 Days"),
           status: s.active ? "Active" : "Inactive",

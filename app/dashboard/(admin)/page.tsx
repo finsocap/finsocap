@@ -534,7 +534,7 @@ export default function DashboardHome() {
                         >
                           <td className="py-2 px-4 whitespace-nowrap">
                             <TaskIdBadge
-                              id={taskIdVal}
+                              id={t.numericId ? String(t.numericId) : taskIdVal}
                               href={`/dashboard/tasks/${t.numericId || t.id}`}
                             />
                           </td>

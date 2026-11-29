@@ -22,6 +22,7 @@ import {
 import ModalHeaderBanner from "@/components/Dashboard/ModalHeaderBanner";
 import { TaskPaymentRequestItem, PaymentProofItem } from "@/types/paymentWorkflow";
 import { paymentWorkflowService } from "@/lib/api/paymentWorkflowService";
+import { useCrmStore, calculateNetPayableAmount } from "@/lib/crmStore";
 import { useToast } from "@/components/Global/ToastNotification";
 
 interface PaymentVerificationModalProps {
@@ -36,6 +37,7 @@ export default function PaymentVerificationModal({
   onSuccess,
 }: PaymentVerificationModalProps) {
   const toast = useToast();
+  const { services } = useCrmStore();
 
   const isCompleted = item.status === "COMPLETED";
 
@@ -194,10 +196,13 @@ export default function PaymentVerificationModal({
         <div className="p-6 space-y-5 overflow-y-auto">
           {/* Summary Card */}
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-3.5 text-xs">
-            <div>
+            <div className="relative group cursor-help w-fit">
+              <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-75 absolute left-0 -top-8 z-50 whitespace-nowrap rounded-lg bg-slate-900 text-white text-[10px] font-semibold px-2.5 py-1 shadow-lg">
+                Net = Total Amount - Partner Profit
+              </div>
               <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Amount Due</span>
               <span className="text-base font-black text-slate-900 dark:text-white block mt-0.5">
-                ₹{item.amount?.toLocaleString("en-IN") || "0"}
+                ₹{calculateNetPayableAmount(item, services).toLocaleString("en-IN")}
               </span>
             </div>
             <div>

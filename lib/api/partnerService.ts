@@ -100,5 +100,19 @@ export const partnerService = {
       {}
     );
   },
+
+  /**
+   * PATCH /api/admin/partners/{id}/reset-password
+   * Resets a partner's login password.
+   */
+  resetPassword: async (
+    id: number | string,
+    newPassword: string
+  ): Promise<ApiResponse<any>> => {
+    return apiClient.patch<ApiResponse<any>>(
+      `/admin/partners/${id}/reset-password`,
+      { newPassword }
+    );
+  },
 };
 

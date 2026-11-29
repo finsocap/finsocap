@@ -622,7 +622,7 @@ export default function PartnersManagePage() {
     setEditName(p.name);
     setEditPhone(p.phone);
     setEditEmail(p.email || "");
-    setEditPassword(p.password || "Partner@123");
+    setEditPassword("");
     setShowEditPassword(false);
     setEditDob(p.dob || "");
     setEditShopName(p.shopName || "");
@@ -639,12 +639,28 @@ export default function PartnersManagePage() {
     setEditShopDocName(p.documents?.shopDoc || "");
   };
 
-  const handleEditSubmit = (e: React.FormEvent) => {
+  const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPartner) return;
     if (!editName.trim() || !editPhone.trim()) {
       showToast("Name and phone number are required.");
       return;
+    }
+
+    const trimmedNewPassword = editPassword.trim();
+    if (trimmedNewPassword && trimmedNewPassword !== (editingPartner.password || "")) {
+      const numericId = Number(editingPartner.id) || String(editingPartner.id).replace(/\D/g, "");
+      if (numericId) {
+        try {
+          const res = await partnerService.resetPassword(numericId, trimmedNewPassword);
+          if (res?.success === false) {
+            throw new Error(res?.message || "Failed to reset password");
+          }
+        } catch (err: any) {
+          toast.error(err?.message || "Failed to reset partner password", "Password Reset Error");
+          return;
+        }
+      }
     }
 
     updatePartner(editingPartner.partnerId, {

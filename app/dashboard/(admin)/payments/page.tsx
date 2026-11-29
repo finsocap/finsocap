@@ -36,6 +36,7 @@ import {
   PaymentProofItem,
 } from "@/types/paymentWorkflow";
 import { paymentWorkflowService } from "@/lib/api/paymentWorkflowService";
+import { useCrmStore, fetchLiveDbData, calculateNetPayableAmount } from "@/lib/crmStore";
 import { adminWorkflowService } from "@/lib/api/adminWorkflowService";
 import PaymentVerificationModal from "@/components/Dashboard/PaymentVerificationModal";
 import PayoutSettingsModal from "@/components/Dashboard/PayoutSettingsModal";
@@ -46,6 +47,7 @@ import Pagination from "@/components/Dashboard/Pagination";
 
 export default function PaymentVerificationsPage() {
   const toast = useToast();
+  const { services } = useCrmStore();
 
   const [paymentRequests, setPaymentRequests] = useState<TaskPaymentRequestItem[]>([]);
   const [completedTasks, setCompletedTasks] = useState<any[]>([]);
@@ -119,7 +121,10 @@ export default function PaymentVerificationsPage() {
 
   useEffect(() => {
     loadPaymentData();
-  }, [loadPaymentData]);
+    if (services.length === 0) {
+      fetchLiveDbData();
+    }
+  }, [loadPaymentData, services.length]);
 
   // Map proofs by paymentId and taskId for instant lookup
   const proofsByPaymentOrTask = useMemo(() => {
@@ -536,7 +541,13 @@ export default function PaymentVerificationsPage() {
                           {toTitleCase(req.customerName)}
                         </td>
                         <td className="py-3 px-3.5 font-black text-slate-900 dark:text-white">
-                          ₹{req.amount?.toLocaleString("en-IN")}
+                          <div className="relative group cursor-help w-fit">
+                            <span className="block">₹{calculateNetPayableAmount(req, services).toLocaleString("en-IN")}</span>
+                            <span className="block text-[10px] font-medium text-slate-400">Net after partner profit</span>
+                            <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-75 absolute left-0 -top-8 z-50 whitespace-nowrap rounded-lg bg-slate-900 text-white text-[10px] font-semibold px-2.5 py-1 shadow-lg">
+                              Net = Total Amount - Partner Profit
+                            </div>
+                          </div>
                         </td>
                         <td className="py-3 px-3.5">
                           <span
