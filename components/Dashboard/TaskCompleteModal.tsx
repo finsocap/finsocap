@@ -73,7 +73,7 @@ export default function TaskCompleteModal({
     setLicenceType("Permanent Licence");
     setCompleteCategory(initialCategory);
     setCompleteServiceName(initialServiceName);
-    setCompletePartnerId(task.partnerId || anyTask?.partnerId || (partners[0]?.partnerId || "P-101"));
+    setCompletePartnerId(task.partnerId || anyTask?.partnerId || (partners[0]?.partnerId || ""));
     setCompletePartnerName(task.partnerName || anyTask?.partner || (partners[0]?.name || ""));
     setCompletePartnerNumber(task.partnerContact || anyTask?.partnerPhone || (partners[0]?.phone || ""));
     setCompleteClientName(task.clientName || anyTask?.client || "");

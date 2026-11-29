@@ -343,7 +343,7 @@ export const taskService = {
           id: apiTask.taskId || apiTask.requestCode || `T-${apiTask.id}`,
           numericId: typeof apiTask.id === "number" ? apiTask.id : Number(apiTask.id) || undefined,
           version: typeof apiTask.version === "number" ? apiTask.version : 0,
-          partnerId: apiTask.partnerId ? (String(apiTask.partnerId).startsWith("P-") ? String(apiTask.partnerId) : `P-${apiTask.partnerId}`) : "P-101",
+          partnerId: apiTask.partnerId ? (String(apiTask.partnerId).startsWith("P-") ? String(apiTask.partnerId) : `P-${apiTask.partnerId}`) : "",
           partnerName: apiTask.partnerName || "HQ",
           partnerContact: apiTask.partnerContact || "",
           clientName: apiTask.clientName || apiTask.customerName || "Client",
@@ -405,7 +405,7 @@ export const taskService = {
     const tasks = getStoredTasks();
     const newTask: TaskItem = {
       id: taskData.id || `T-${1000 + tasks.length + 1}`,
-      partnerId: taskData.partnerId || "P-101",
+      partnerId: taskData.partnerId || "",
       partnerName: taskData.partnerName || "Rahul Jha",
       partnerContact: taskData.partnerContact || "9873207632",
       clientName: taskData.clientName,
@@ -726,7 +726,7 @@ export const taskService = {
         status: updates.status || "Pending",
         taskDate: "Today",
         dueDate: updates.dueDate || "",
-        partnerId: updates.partnerId || "P-101",
+        partnerId: updates.partnerId || "",
         partnerName: updates.partnerName || "HQ",
         partnerContact: updates.partnerContact || "",
         comments: [],

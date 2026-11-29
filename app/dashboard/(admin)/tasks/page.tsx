@@ -93,7 +93,7 @@ export default function TasksPage() {
   const [newClient, setNewClient] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newBusiness, setNewBusiness] = useState("");
-  const [newPartnerId, setNewPartnerId] = useState(partners[0]?.partnerId || "P-101");
+  const [newPartnerId, setNewPartnerId] = useState(partners[0]?.partnerId || "");
   const [newPartnerName, setNewPartnerName] = useState(partners[0]?.name || "Rahul Jha");
   const [newPartnerPhone, setNewPartnerPhone] = useState(partners[0]?.phone || "9873207632");
   const [newCategory, setNewCategory] = useState("Compliance");
@@ -178,7 +178,7 @@ export default function TasksPage() {
                 id: it.requestCode || `T-${it.id}`,
                 numericId: typeof it.id === "number" ? it.id : Number(it.id) || undefined,
                 version: typeof it.version === "number" ? it.version : 0,
-                partnerId: it.partnerId ? (String(it.partnerId).startsWith("P-") ? it.partnerId : `P-${it.partnerId}`) : "P-101",
+                partnerId: it.partnerId ? (String(it.partnerId).startsWith("P-") ? it.partnerId : `P-${it.partnerId}`) : "",
                 partnerName: it.partnerName || "HQ",
                 partnerContact: it.partnerContact || "",
                 clientName: it.customerName || it.clientName || "Client",
@@ -218,7 +218,7 @@ export default function TasksPage() {
             id: bt.taskId || `T-${bt.id}`,
             numericId: typeof bt.id === "number" ? bt.id : Number(bt.id) || undefined,
             version: typeof (bt as any).version === "number" ? (bt as any).version : 0,
-            partnerId: bt.partnerId || "P-101",
+            partnerId: bt.partnerId || "",
             partnerName: bt.partnerName || "HQ",
             partnerContact: bt.partnerContact || "",
             clientName: bt.clientName,
@@ -825,7 +825,7 @@ export default function TasksPage() {
                     {/* Partner ID (Requirement 4th ss) */}
                     <td className="py-3 px-3.5">
                       <span className="px-2 py-0.5 rounded-md font-mono font-bold text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25">
-                        {t.partnerId || "P-101"}
+                        {t.partnerId || partners.find((p) => (t.partnerName && p.name?.toLowerCase().trim() === t.partnerName.toLowerCase().trim()) || (t.partnerContact && p.phone === t.partnerContact))?.partnerId || "—"}
                       </span>
                     </td>
 

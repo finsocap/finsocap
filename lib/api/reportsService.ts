@@ -68,7 +68,7 @@ export const reportsService = {
    * Audited security endpoint: Decrypts and reveals the plaintext government portal password.
    */
   revealLicencePassword: async (id: number | string): Promise<ApiResponse<RevealPasswordResponse>> => {
-    return apiClient.get<ApiResponse<RevealPasswordResponse>>(`/reports/licences/${id}/reveal-password`);
+    return apiClient.get<ApiResponse<RevealPasswordResponse>>(`/admin/reports/licences/${id}/reveal-password`);
   },
 
   /**

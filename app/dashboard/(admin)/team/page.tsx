@@ -1061,7 +1061,7 @@ export default function TeamPage() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    Assigned Services (Catalog)
+                    Assigned Service Categories
                   </label>
                   {!["STAFF", "SPECIALIST", "EXECUTIVE"].includes(userRole.toUpperCase()) && (
                     <Link
@@ -1077,17 +1077,18 @@ export default function TeamPage() {
                 <div className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200/80 dark:border-slate-700/80">
                   {servicesList.length > 0 ? (
                     <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto pr-1">
-                      {servicesList.map((srv) => {
-                        const isChosen = selectedServiceIds.includes(srv.id);
+                      {Array.from(new Set(servicesList.map((s) => s.category).filter(Boolean))).map((cat) => {
+                        const catServiceIds = servicesList.filter((s) => s.category === cat).map((s) => s.id);
+                        const isChosen = catServiceIds.length > 0 && catServiceIds.some((id) => selectedServiceIds.includes(id));
                         return (
                           <button
-                            key={srv.id}
+                            key={cat}
                             type="button"
                             onClick={() => {
                               if (isChosen) {
-                                setSelectedServiceIds(selectedServiceIds.filter((id) => id !== srv.id));
+                                setSelectedServiceIds(selectedServiceIds.filter((id) => !catServiceIds.includes(id)));
                               } else {
-                                setSelectedServiceIds([...selectedServiceIds, srv.id]);
+                                setSelectedServiceIds(Array.from(new Set([...selectedServiceIds, ...catServiceIds])));
                               }
                             }}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -1097,7 +1098,7 @@ export default function TeamPage() {
                             }`}
                           >
                             <span className={`w-1.5 h-1.5 rounded-full ${isChosen ? "bg-white" : "bg-blue-500"}`} />
-                            <span>{srv.name}</span>
+                            <span>{cat}</span>
                           </button>
                         );
                       })}
@@ -1224,7 +1225,7 @@ export default function TeamPage() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    Assigned Services (Catalog)
+                    Assigned Service Categories
                   </label>
                   {!["STAFF", "SPECIALIST", "EXECUTIVE"].includes(userRole.toUpperCase()) && (
                     <Link
@@ -1240,17 +1241,18 @@ export default function TeamPage() {
                 <div className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200/80 dark:border-slate-700/80">
                   {servicesList.length > 0 ? (
                     <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto pr-1">
-                      {servicesList.map((srv) => {
-                        const isChosen = selectedServiceIds.includes(srv.id);
+                      {Array.from(new Set(servicesList.map((s) => s.category).filter(Boolean))).map((cat) => {
+                        const catServiceIds = servicesList.filter((s) => s.category === cat).map((s) => s.id);
+                        const isChosen = catServiceIds.length > 0 && catServiceIds.some((id) => selectedServiceIds.includes(id));
                         return (
                           <button
-                            key={srv.id}
+                            key={cat}
                             type="button"
                             onClick={() => {
                               if (isChosen) {
-                                setSelectedServiceIds(selectedServiceIds.filter((id) => id !== srv.id));
+                                setSelectedServiceIds(selectedServiceIds.filter((id) => !catServiceIds.includes(id)));
                               } else {
-                                setSelectedServiceIds([...selectedServiceIds, srv.id]);
+                                setSelectedServiceIds(Array.from(new Set([...selectedServiceIds, ...catServiceIds])));
                               }
                             }}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -1260,7 +1262,7 @@ export default function TeamPage() {
                             }`}
                           >
                             <span className={`w-1.5 h-1.5 rounded-full ${isChosen ? "bg-white" : "bg-blue-500"}`} />
-                            <span>{srv.name}</span>
+                            <span>{cat}</span>
                           </button>
                         );
                       })}
