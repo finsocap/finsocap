@@ -26,6 +26,10 @@ export const metadata: Metadata = {
   },
   description:
     "Enterprise White-label Content & Operations Management Dashboard.",
+  robots: {
+    index: false,
+    follow: false,
+  },
   icons: {
     icon: [
       { url: "/favicon.ico" },
