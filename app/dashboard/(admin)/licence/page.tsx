@@ -147,7 +147,7 @@ export default function LicenceReportPage() {
   const [serviceFilter, setServiceFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [assignedFilter, setAssignedFilter] = useState("ALL");
-  const [dateRange, setDateRange] = useState(() => getCurrentMonthRangeLabel());
+  const [dateRange, setDateRange] = useState("");
 
   // Pagination State (5 items per page default)
   const rowsPerPage = 5;

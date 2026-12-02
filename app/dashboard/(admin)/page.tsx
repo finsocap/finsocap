@@ -26,7 +26,7 @@ import { toTitleCase } from "@/lib/formatters";
 import { sortByNewest } from "@/lib/sortHelper";
 
 export default function DashboardHome() {
-  const [dateRange, setDateRange] = useState(() => getCurrentMonthRangeLabel());
+  const [dateRange, setDateRange] = useState("");
   const [selectedPartner, setSelectedPartner] = useState("All Partners");
   const [taskSummaryFilter, setTaskSummaryFilter] = useState<"Today" | "This Week" | "This Month">("Today");
   const [isTaskFilterOpen, setIsTaskFilterOpen] = useState(false);
@@ -188,13 +188,13 @@ export default function DashboardHome() {
   }, [tasks, selectedPartner, dateRange]);
 
   const handleResetFilters = () => {
-    setDateRange(getCurrentMonthRangeLabel());
+    setDateRange("");
     setSelectedPartner("All Partners");
   };
 
   const isFilteringActive =
     selectedPartner !== "All Partners" ||
-    dateRange !== getCurrentMonthRangeLabel();
+    dateRange !== "";
 
   const getStatusBadge = (status: string) => {
     const s = (status || "").toLowerCase().replace(/_/g, " ").trim();

@@ -146,7 +146,7 @@ function ReportsPageContent() {
   };
 
   // Common Date Filter State
-  const [dateRange, setDateRange] = useState(() => getCurrentMonthRangeLabel());
+  const [dateRange, setDateRange] = useState("");
 
   // --- Service Report Filters ---
   const [serviceEmpFilter, setServiceEmpFilter] = useState("ALL");

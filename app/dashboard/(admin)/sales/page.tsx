@@ -35,7 +35,7 @@ interface SalesPersonPerf {
 export default function SalesTeamReportPage() {
   const [selectedPerson, setSelectedPerson] = useState("ALL");
   const [isPersonOpen, setIsPersonOpen] = useState(false);
-  const [dateRange, setDateRange] = useState(() => getCurrentMonthRangeLabel());
+  const [dateRange, setDateRange] = useState("");
   const [selectedBranch, setSelectedBranch] = useState("All Branches");
   const [tableSearch, setTableSearch] = useState("");
   const [isExporting, setIsExporting] = useState(false);
