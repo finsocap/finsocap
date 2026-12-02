@@ -68,7 +68,7 @@ export default function TasksPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [selectedService, setSelectedService] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [dateRange, setDateRange] = useState<string>(() => getCurrentMonthRangeLabel());
+  const [dateRange, setDateRange] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [itemsPerPage, setItemsPerPage] = useState<number>(5);
 
