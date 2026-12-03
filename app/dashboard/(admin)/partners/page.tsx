@@ -48,6 +48,7 @@ import {
 import { useCrmStore, PartnerModel, PartnerDocumentEntry, extractPartnerDocuments, fetchLiveDbData } from "@/lib/crmStore";
 import { getAuthToken } from "@/lib/api/apiClient";
 import { partnerService } from "@/lib/api/partnerService";
+import { sendPartnerApprovalEmail, sendPartnerRejectionEmail } from "@/lib/services/emailjsService";
 import { downloadFile } from "@/lib/fileViewer";
 import { PartnerMetrics } from "@/types/api";
 import AnimatedCounter from "@/components/Global/AnimatedCounter";
@@ -702,46 +703,91 @@ export default function PartnersManagePage() {
     });
   };
 
+  const isApprovingPartnerRef = useRef(false);
+  const isRejectingPartnerRef = useRef(false);
+
   const handleApprovePartner = async (partner: PartnerModel) => {
+    if (isApprovingPartnerRef.current) return;
+    isApprovingPartnerRef.current = true;
     const rawId = partner.id || partner.partnerId?.replace(/\D/g, "");
     try {
-      if (rawId) {
-        await partnerService.approvePartner(rawId);
+      if (!rawId) {
+        toast.error("Partner ID not found.", "Approval Error");
+        return;
       }
-    } catch (apiErr) {
-      console.warn("Backend partner approve call:", apiErr);
-    }
+      await partnerService.approvePartner(rawId);
 
-    updatePartner(partner.partnerId, { status: "Active" });
-    if (viewingPartner?.partnerId === partner.partnerId) {
-      setViewingPartner({ ...viewingPartner, status: "Active" });
+      updatePartner(partner.partnerId, { status: "Active" });
+      if (viewingPartner?.partnerId === partner.partnerId) {
+        setViewingPartner({ ...viewingPartner, status: "Active" });
+      }
+      setVerifyingPartner(null);
+      fetchLiveDbData().catch(() => {});
+
+      const emailRes = await sendPartnerApprovalEmail({
+        toEmail: partner.email,
+        toName: partner.name,
+        partnerId: partner.partnerId,
+      });
+
+      if (emailRes.sent) {
+        toast.success("Partner approved successfully. Approval email sent.");
+      } else {
+        toast.success("Partner approved successfully.");
+        toast.warning(
+          "Partner approved successfully, but the email could not be sent.",
+          emailRes.error || "Email Delivery Warning"
+        );
+      }
+    } catch (apiErr: any) {
+      toast.error(apiErr?.message || "Failed to approve partner.", "Approval Error");
+    } finally {
+      isApprovingPartnerRef.current = false;
     }
-    setVerifyingPartner(null);
-    showToast(`Franchise Partner ${partner.partnerId} (${partner.name}) verified and approved!`);
-    fetchLiveDbData().catch(() => {});
   };
 
   const handleRejectPartner = async () => {
-    if (!rejectionModal.partner) return;
+    if (!rejectionModal.partner || isRejectingPartnerRef.current) return;
+    isRejectingPartnerRef.current = true;
     const p = rejectionModal.partner;
     const reasonText = rejectionModal.reason?.trim() || "Documents did not meet criteria";
     const rawId = p.id || p.partnerId?.replace(/\D/g, "");
 
     try {
-      if (rawId) {
-        await partnerService.rejectPartner(rawId, reasonText);
+      if (!rawId) {
+        toast.error("Partner ID not found.", "Rejection Error");
+        return;
       }
-    } catch (apiErr) {
-      console.warn("Backend partner reject call:", apiErr);
-    }
+      await partnerService.rejectPartner(rawId, reasonText);
 
-    updatePartner(p.partnerId, { status: "Deactivated" });
-    if (viewingPartner?.partnerId === p.partnerId) {
-      setViewingPartner({ ...viewingPartner, status: "Deactivated" });
+      updatePartner(p.partnerId, { status: "Deactivated" });
+      if (viewingPartner?.partnerId === p.partnerId) {
+        setViewingPartner({ ...viewingPartner, status: "Deactivated" });
+      }
+      setRejectionModal({ isOpen: false, partner: null, reason: "" });
+      fetchLiveDbData().catch(() => {});
+
+      const emailRes = await sendPartnerRejectionEmail({
+        toEmail: p.email,
+        toName: p.name,
+        partnerId: p.partnerId,
+        rejectionReason: reasonText,
+      });
+
+      if (emailRes.sent) {
+        toast.success("Partner rejected successfully. Rejection email sent.");
+      } else {
+        toast.success("Partner rejected successfully.");
+        toast.warning(
+          "Partner rejected successfully, but the email could not be sent.",
+          emailRes.error || "Email Delivery Warning"
+        );
+      }
+    } catch (apiErr: any) {
+      toast.error(apiErr?.message || "Failed to reject partner.", "Rejection Error");
+    } finally {
+      isRejectingPartnerRef.current = false;
     }
-    showToast(`Partner onboarding rejected. Reason: ${reasonText}`);
-    setRejectionModal({ isOpen: false, partner: null, reason: "" });
-    fetchLiveDbData().catch(() => {});
   };
 
   const handleToggle = (partnerId: string, name: string, currentStatus: string) => {
