@@ -63,6 +63,104 @@ export default function TaskDetailsClient({ id }: { id: string }) {
   const [isPostingComment, setIsPostingComment] = useState(false);
   const [statusDropdownOpen, setStatusDropdownOpen] = useState(false);
   const [userRole, setUserRole] = useState("ADMIN");
+  const [isEditingInlineNote, setIsEditingInlineNote] = useState(false);
+  const [inlineNoteDraft, setInlineNoteDraft] = useState("");
+  const [isSavingInlineNote, setIsSavingInlineNote] = useState(false);
+
+  const getTaskInlineNote = (data: any): string => {
+    if (!data) return "";
+    const historyNote = Array.isArray(data.history)
+      ? [...data.history]
+          .reverse()
+          .find((item: any) => typeof item?.note === "string" && item.note.trim().length > 0)?.note
+      : "";
+    const raw =
+      data.rejectionReason ||
+      data.queryMessage ||
+      historyNote ||
+      data.remarks ||
+      data.notes ||
+      data.adminNote ||
+      data.specialistNote ||
+      data.adminRemarks ||
+      "";
+    return typeof raw === "string" ? raw.trim() : "";
+  };
+
+  const canEditInlineNote = ["ADMIN", "SUPER_ADMIN", "STAFF", "SPECIALIST", "EXECUTIVE"].includes(
+    userRole.toUpperCase()
+  );
+
+  const handleSaveInlineNote = async () => {
+    if (!task || isSavingInlineNote) return;
+    const trimmedNote = inlineNoteDraft.trim();
+    if (!trimmedNote) {
+      toast.error("Please enter a note or reason before saving.");
+      return;
+    }
+
+    setIsSavingInlineNote(true);
+    try {
+      const numericTaskId = Number(String(task.id).replace(/\D/g, "")) || task.id;
+      const statusMap: Record<string, string> = {
+        "Pending": "PENDING",
+        "In Progress": "IN_PROGRESS",
+        "Pending from Client": "PENDING_FROM_CLIENT",
+        "Pending from Department": "PENDING_FROM_DEPARTMENT",
+        "Sent for Review": "SENT_FOR_REVIEW",
+        "Completed": "COMPLETED",
+        "Cancelled": "CANCELLED",
+        "Rejected": "REJECTED",
+      };
+      const backendStatus = statusMap[task.status] || String(task.status).toUpperCase().replace(/\s+/g, "_");
+      const isRejected = backendStatus === "REJECTED";
+      const isStaffRole = ["STAFF", "SPECIALIST", "EXECUTIVE"].includes(userRole.toUpperCase());
+      const effectiveRole: "ADMIN" | "STAFF" = isStaffRole ? "STAFF" : "ADMIN";
+
+      await taskCollaborationService.updateTaskStatus(
+        numericTaskId,
+        {
+          status: backendStatus,
+          note: trimmedNote,
+          reason: trimmedNote,
+          decisionNotes: trimmedNote,
+          adminRemarks: trimmedNote,
+          queryMessage: trimmedNote,
+          ...(isRejected ? { rejectionReason: trimmedNote } : {}),
+          expectedVersion: typeof task.version === "number" ? task.version : 0,
+        },
+        effectiveRole
+      );
+
+      setTask((prev: any) => {
+        if (!prev) return prev;
+        const existingHistory = Array.isArray(prev.history) ? prev.history : [];
+        return {
+          ...prev,
+          adminRemarks: trimmedNote,
+          queryMessage: trimmedNote,
+          ...(isRejected ? { rejectionReason: trimmedNote } : {}),
+          history: [
+            ...existingHistory,
+            {
+              status: prev.status,
+              note: trimmedNote,
+              updatedAt: new Date().toISOString(),
+              updatedBy: currentUser?.name || effectiveRole,
+            },
+          ],
+        };
+      });
+
+      setIsEditingInlineNote(false);
+      showToast(isRejected ? "Rejection reason updated" : "Status note updated");
+    } catch (err: any) {
+      console.error("Failed to update inline note:", err);
+      toast.error(err?.message || "Failed to update note");
+    } finally {
+      setIsSavingInlineNote(false);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -1206,6 +1304,71 @@ export default function TaskDetailsClient({ id }: { id: string }) {
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             </button>
+
+            {/* Inline Note / Rejection Reason Pill & Editor */}
+            {(() => {
+              const inlineNote = getTaskInlineNote(task);
+              const isRejected = String(task.status).toUpperCase() === "REJECTED";
+              return (
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {inlineNote && (
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border max-w-full truncate ${
+                          isRejected
+                            ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60"
+                            : "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700"
+                        }`}
+                        title={inlineNote}
+                      >
+                        {isRejected ? `Reason: ${inlineNote}` : `Note: ${inlineNote}`}
+                      </span>
+                    )}
+                    {canEditInlineNote && !isEditingInlineNote && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInlineNoteDraft(inlineNote);
+                          setIsEditingInlineNote(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold text-blue-600 dark:text-sky-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer"
+                      >
+                        Edit Note
+                      </button>
+                    )}
+                  </div>
+
+                  {isEditingInlineNote && (
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <input
+                        type="text"
+                        value={inlineNoteDraft}
+                        onChange={(e) => setInlineNoteDraft(e.target.value)}
+                        placeholder={isRejected ? "Enter rejection reason..." : "Enter status note..."}
+                        className="flex-1 min-w-0 px-2.5 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        disabled={isSavingInlineNote}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveInlineNote}
+                        disabled={isSavingInlineNote}
+                        className="px-2.5 py-1 text-xs font-bold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        {isSavingInlineNote ? "Saving..." : "Save"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingInlineNote(false)}
+                        disabled={isSavingInlineNote}
+                        className="px-2 py-1 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Dropdown Menu */}
             {statusDropdownOpen && (

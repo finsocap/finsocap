@@ -194,10 +194,13 @@ export const taskCollaborationService = {
   updateTaskStatus: async (
     taskId: number | string,
     payload: {
-      status: "PENDING" | "IN_PROGRESS" | "SEE_FULL_REVIEW" | "SENT_FOR_REVIEW" | "PENDING_FROM_CLIENT" | "PENDING_FROM_DEPARTMENT" | "COMPLETED" | "CANCELLED" | string;
+      status: "PENDING" | "IN_PROGRESS" | "SEE_FULL_REVIEW" | "SENT_FOR_REVIEW" | "PENDING_FROM_CLIENT" | "PENDING_FROM_DEPARTMENT" | "COMPLETED" | "CANCELLED" | "REJECTED" | string;
       note?: string;
       reason?: string;
       decisionNotes?: string;
+      rejectionReason?: string;
+      adminRemarks?: string;
+      queryMessage?: string;
       expectedVersion?: number;
     },
     role: "ADMIN" | "STAFF" = "ADMIN"
@@ -207,12 +210,18 @@ export const taskCollaborationService = {
       ? {
           status: payload.status,
           note: payload.note || "Status updated",
+          ...(payload.rejectionReason ? { rejectionReason: payload.rejectionReason } : {}),
+          ...(payload.adminRemarks ? { adminRemarks: payload.adminRemarks } : {}),
+          ...(payload.queryMessage ? { queryMessage: payload.queryMessage } : {}),
         }
       : {
           status: payload.status,
           reason: payload.reason || payload.note || "Administrative status update",
           decisionNotes: payload.decisionNotes || payload.note || "Administrative status update",
           note: payload.note || "Status updated",
+          ...(payload.rejectionReason ? { rejectionReason: payload.rejectionReason } : {}),
+          ...(payload.adminRemarks ? { adminRemarks: payload.adminRemarks } : {}),
+          ...(payload.queryMessage ? { queryMessage: payload.queryMessage } : {}),
           expectedVersion: typeof payload.expectedVersion === "number" ? payload.expectedVersion : 0,
         };
     return apiClient.patch<ApiResponse<any>>(`${basePath}/status`, body);
