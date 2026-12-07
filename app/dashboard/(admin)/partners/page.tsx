@@ -167,6 +167,45 @@ export default function PartnersManagePage() {
   } | null>(null);
 
   // Status Change Confirmation Modal State (Prevents accidental activation/deactivation)
+  const [resetPasswordModal, setResetPasswordModal] = useState<{
+    partnerId: string;
+    id: string | number;
+    name: string;
+  } | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState("");
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetPasswordModal || isResettingPassword) return;
+    const trimmed = resetPasswordValue.trim();
+    if (!trimmed) {
+      toast.error("Please enter a new password.", "Password Required");
+      return;
+    }
+    const numericId = Number(resetPasswordModal.id) || String(resetPasswordModal.id).replace(/\D/g, "");
+    if (!numericId) {
+      toast.error("Invalid partner ID for password reset.", "Password Reset Error");
+      return;
+    }
+    setIsResettingPassword(true);
+    try {
+      const res = await partnerService.resetPassword(numericId, trimmed);
+      if (res?.success === false) {
+        throw new Error(res?.message || "Failed to reset password");
+      }
+      toast.success(`Password reset successfully for ${resetPasswordModal.name}.`);
+      setResetPasswordModal(null);
+      setResetPasswordValue("");
+      setShowResetPassword(false);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to reset partner password", "Password Reset Error");
+    } finally {
+      setIsResettingPassword(false);
+    }
+  };
+
   const [confirmStatusModal, setConfirmStatusModal] = useState<{
     isOpen: boolean;
     partnerId: string;
@@ -646,22 +685,6 @@ export default function PartnersManagePage() {
     if (!editName.trim() || !editPhone.trim()) {
       showToast("Name and phone number are required.");
       return;
-    }
-
-    const trimmedNewPassword = editPassword.trim();
-    if (trimmedNewPassword && trimmedNewPassword !== (editingPartner.password || "")) {
-      const numericId = Number(editingPartner.id) || String(editingPartner.id).replace(/\D/g, "");
-      if (numericId) {
-        try {
-          const res = await partnerService.resetPassword(numericId, trimmedNewPassword);
-          if (res?.success === false) {
-            throw new Error(res?.message || "Failed to reset password");
-          }
-        } catch (err: any) {
-          toast.error(err?.message || "Failed to reset partner password", "Password Reset Error");
-          return;
-        }
-      }
     }
 
     updatePartner(editingPartner.partnerId, {
@@ -1259,6 +1282,23 @@ export default function PartnersManagePage() {
                               >
                                 <PowerOff className="w-3.5 h-3.5" />
                               </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetPasswordValue("");
+                                  setShowResetPassword(false);
+                                  setResetPasswordModal({
+                                    partnerId: p.partnerId,
+                                    id: p.id,
+                                    name: p.name,
+                                  });
+                                }}
+                                className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer transition-colors"
+                                title="Reset Partner Password"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                              </button>
                             </>
                           )}
                         </div>
@@ -1788,45 +1828,6 @@ export default function PartnersManagePage() {
                 />
               </div>
 
-              {/* Password Modification / Reset */}
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50/70 to-orange-50/70 dark:from-amber-950/20 dark:to-orange-950/20 border border-amber-200/80 dark:border-amber-800/50 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                    <span>Reset / Update Password</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const newPass = `Partner@${Math.floor(1000 + Math.random() * 9000)}`;
-                      setEditPassword(newPass);
-                      toast.success(`Generated: ${newPass}`);
-                    }}
-                    className="text-[10px] font-bold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
-                  >
-                    Generate New
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    type={showEditPassword ? "text" : "password"}
-                    value={editPassword}
-                    onChange={(e) => setEditPassword(e.target.value)}
-                    placeholder="Enter new temporary password"
-                    className="w-full px-3.5 py-2.5 pr-10 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl text-xs font-mono font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowEditPassword(!showEditPassword)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
-                  >
-                    {showEditPassword ? <EyeOff className="w-3.5 h-3.5 text-amber-600" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Update this password if partner forgot their mobile app password or requested an admin reset.
-                </p>
-              </div>
 
               {/* Business Name & DOB */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -2737,6 +2738,93 @@ export default function PartnersManagePage() {
                 {confirmStatusModal.targetStatus === "Active" ? "Yes, Activate Partner" : "Yes, Deactivate Partner"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Partner Password Modal */}
+      {resetPasswordModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-white dark:bg-[#0c1427] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                  Reset Partner Password
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isResettingPassword && setResetPasswordModal(null)}
+                className="text-xs font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleResetPasswordSubmit} className="p-5 space-y-4">
+              <div className="text-xs text-slate-600 dark:text-slate-300">
+                Set a new password for{" "}
+                <strong className="text-slate-900 dark:text-white">{resetPasswordModal.name}</strong>{" "}
+                <span className="text-slate-400">({resetPasswordModal.partnerId})</span>.
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    New Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const newPass = `Partner@${Math.floor(1000 + Math.random() * 9000)}`;
+                      setResetPasswordValue(newPass);
+                      setShowResetPassword(true);
+                      toast.success(`Generated: ${newPass}`);
+                    }}
+                    className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                  >
+                    Generate New
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <input
+                    type={showResetPassword ? "text" : "password"}
+                    value={resetPasswordValue}
+                    onChange={(e) => setResetPasswordValue(e.target.value)}
+                    placeholder="Enter new temporary password"
+                    disabled={isResettingPassword}
+                    className="w-full px-3.5 py-2.5 pr-10 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetPassword(!showResetPassword)}
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
+                  >
+                    {showResetPassword ? <EyeOff className="w-3.5 h-3.5 text-indigo-600" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={isResettingPassword}
+                  onClick={() => setResetPasswordModal(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isResettingPassword}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-md shadow-indigo-500/20 cursor-pointer"
+                >
+                  {isResettingPassword ? "Resetting..." : "Reset Password"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
