@@ -198,6 +198,7 @@ async function handleProxy(
     normalizedSubpath.includes("/reject") ||
     normalizedSubpath.includes("/approve") ||
     normalizedSubpath.includes("/details") ||
+    normalizedSubpath.includes("/reset-password") ||
     subpath.startsWith("admin/tutorials")
   ) {
     targetUrlString = `${API_ROOT}/admin/${normalizedSubpath}`;
